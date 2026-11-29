@@ -33,6 +33,8 @@ flowchart TB
   Relay --> Application
 ```
 
+**Arrow semantics:** Arrows in this container diagram show runtime collaboration and interaction flow; they do not define compile-time dependency direction. In particular, `Application --> Adapters` does not mean that application code depends on concrete adapters. The Composition Root selects and wires adapter implementations to application ports, as specified in [ADR-005](#adr-005-hexagonal-boundaries).
+
 ## Components
 
 ```mermaid

@@ -681,6 +681,30 @@ describe("AuthService", () => {
       );
     });
 
+    it("deletes a stale token but requires TOTP when the verified user has 2FA enabled", async () => {
+      tokenStore.get.mockResolvedValueOnce("user-id");
+      repository.findUserById = vi.fn().mockResolvedValue({
+        ...baseUser,
+        isVerified: true,
+        is2FAEnabled: true,
+      });
+
+      const result = await service.verifyEmail("stale-token");
+
+      expect(tokenStore.delete).toHaveBeenCalledWith(
+        "email-verify:stale-token",
+      );
+      expect(result).toEqual({
+        requires2FA: true,
+        preAuthToken: "pre-auth-token",
+        message: "2FA required",
+      });
+      expect(mockTokenService.issueTwoFactorPreAuthToken).toHaveBeenCalledWith(
+        "user-id",
+      );
+      expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
+    });
+
     it("deletes the token and returns tokens directly if already verified", async () => {
       tokenStore.get.mockResolvedValueOnce("user-id");
 
@@ -693,6 +717,28 @@ describe("AuthService", () => {
       expect(tokenStore.delete).toHaveBeenCalledWith("email-verify:token");
       expect(repository.updateUser).not.toHaveBeenCalled();
       expect(result).toHaveProperty("accessToken");
+    });
+
+    it("requires TOTP after verification if the persisted account has 2FA enabled", async () => {
+      tokenStore.get.mockResolvedValueOnce("user-id");
+      repository.findUserById = vi.fn().mockResolvedValue({
+        ...baseUser,
+        isVerified: false,
+        is2FAEnabled: true,
+      });
+      repository.updateUser = vi.fn().mockResolvedValue({
+        ...baseUser,
+        isVerified: true,
+        is2FAEnabled: true,
+      });
+
+      const result = await service.verifyEmail("token");
+
+      expect(result).toMatchObject({
+        requires2FA: true,
+        preAuthToken: "pre-auth-token",
+      });
+      expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
     });
 
     it("marks the user as verified and returns tokens when not yet verified", async () => {
@@ -756,7 +802,7 @@ describe("AuthService", () => {
 
       const result = await service.verifyEmail("token");
 
-      expect(result.accessToken).toBeDefined();
+      expect(result).toHaveProperty("accessToken");
       expect(repository.updateUser).not.toHaveBeenCalled();
       expect(tokenStore.delete).toHaveBeenCalledWith("email-verify:token");
     });

@@ -42,6 +42,15 @@ function placedOrder() {
 }
 
 describe("OrderItem", () => {
+  it.each([0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid persisted or direct quantity %s",
+    (quantity) => {
+      expect(() => new OrderItem("p1", "Áo", quantity, new Money(1))).toThrow(
+        InvalidOrderItemError,
+      );
+    },
+  );
+
   it("tính total = unitPrice * quantity", () => {
     const item = new OrderItem("p1", "Áo", 3, new Money(50_000));
     expect(item.total.getValue()).toBe(150_000);
@@ -346,6 +355,21 @@ describe("Order.place", () => {
       order.domainEvents.some((event) => event.eventName === "OrderPlaced"),
     ).toBe(false);
   });
+
+  it.each([0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1])(
+    "hydrate rejects invalid persisted order-item quantity %s",
+    (quantity) => {
+      expect(() =>
+        Order.hydrate(
+          hydrateData({
+            items: [
+              { productId: "p1", productName: "Áo", quantity, price: 100 },
+            ],
+          }),
+        ),
+      ).toThrow(InvalidOrderItemError);
+    },
+  );
 
   it("hydrate PENDING vẫn là đơn đã place, không được phát lại event", () => {
     const order = Order.hydrate(hydrateData({ status: OrderStatus.PENDING }));

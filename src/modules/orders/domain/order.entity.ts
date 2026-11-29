@@ -27,7 +27,13 @@ export class OrderItem {
     public readonly productName: string,
     public readonly quantity: number,
     public readonly unitPrice: Money,
-  ) {}
+  ) {
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      throw new InvalidOrderItemError(
+        "Quantity must be a positive safe integer",
+      );
+    }
+  }
 
   get total(): Money {
     return this.unitPrice.multiply(this.quantity);

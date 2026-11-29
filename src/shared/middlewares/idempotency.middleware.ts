@@ -9,6 +9,20 @@ import {
   DependencyUnavailableError,
 } from "@shared/errors/application-error";
 import { logger } from "@core/logger/winston";
+import { z } from "zod";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const CachedIdempotencyResponseSchema = z
+  .object({
+    state: z.enum(["IN_PROGRESS", "COMPLETED"]),
+    requestHash: z.string().regex(/^[a-f0-9]{64}$/),
+    status: z.number().int().min(100).max(599).optional(),
+    data: z.unknown().optional(),
+  })
+  .passthrough();
 
 // ioredis queues commands while reconnecting; HTTP must not wait indefinitely.
 async function boundedRedis<T>(operation: () => Promise<T>): Promise<T> {
@@ -66,7 +80,12 @@ export const idempotencyMiddleware = (
       }
 
       const userId =
-        (req.user as { id?: string } | undefined)?.id || "anonymous";
+        req.user &&
+        typeof req.user === "object" &&
+        "id" in req.user &&
+        typeof req.user.id === "string"
+          ? req.user.id
+          : "anonymous";
 
       const route =
         req.baseUrl || (req.originalUrl || req.url || "unknown").split("?")[0];
@@ -78,7 +97,7 @@ export const idempotencyMiddleware = (
         .digest("hex")
         .slice(0, 16);
 
-      const body = { ...((req.body || {}) as Record<string, unknown>) };
+      const body = isRecord(req.body) ? { ...req.body } : {};
       delete body.idempotencyKey;
 
       const requestHash = crypto
@@ -199,12 +218,13 @@ function replayOrReject(
   next: NextFunction,
 ): void {
   try {
-    const cachedResponse = JSON.parse(cached) as {
-      state: "IN_PROGRESS" | "COMPLETED";
-      requestHash: string;
-      status?: number;
-      data?: unknown;
-    };
+    const parsed = CachedIdempotencyResponseSchema.safeParse(
+      JSON.parse(cached),
+    );
+    if (!parsed.success) {
+      return next(new ConflictError("Invalid idempotency state"));
+    }
+    const cachedResponse = parsed.data;
     if (cachedResponse.requestHash !== requestHash) {
       return next(
         new UnprocessableError(

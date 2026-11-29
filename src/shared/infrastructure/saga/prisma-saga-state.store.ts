@@ -1,6 +1,7 @@
-import { Prisma } from "@prisma/client";
 import prisma from "@core/database/prisma";
-import { SagaStateStore } from "@shared/application/saga/saga-state";
+import type { SagaStateStore } from "@shared/application/saga/saga-state";
+import { toPrismaJsonInput } from "@shared/infrastructure/prisma-json";
+import type { ZodType } from "zod";
 
 type SagaStateWithStep = {
   step?: string;
@@ -9,7 +10,10 @@ type SagaStateWithStep = {
 export class PrismaSagaStateStore<
   TState extends SagaStateWithStep,
 > implements SagaStateStore<TState> {
-  constructor(private readonly sagaType: string) {}
+  constructor(
+    private readonly sagaType: string,
+    private readonly stateSchema: ZodType<TState>,
+  ) {}
 
   async load(sagaId: string): Promise<TState | undefined> {
     const record = await prisma.sagaState.findUnique({
@@ -20,12 +24,15 @@ export class PrismaSagaStateStore<
       return undefined;
     }
 
-    return record.state as unknown as TState;
+    return this.stateSchema.parse(record.state);
   }
 
   async save(sagaId: string, state: TState): Promise<void> {
+    const validatedState = this.stateSchema.parse(state);
+    const jsonState = toPrismaJsonInput(validatedState);
     const completedAt =
-      state.step === "COMPLETED" || state.step === "COMPENSATED"
+      validatedState.step === "COMPLETED" ||
+      validatedState.step === "COMPENSATED"
         ? new Date()
         : null;
 
@@ -34,11 +41,11 @@ export class PrismaSagaStateStore<
       create: {
         id: sagaId,
         sagaType: this.sagaType,
-        state: state as unknown as Prisma.InputJsonValue,
+        state: jsonState,
         completedAt,
       },
       update: {
-        state: state as unknown as Prisma.InputJsonValue,
+        state: jsonState,
         completedAt,
         version: { increment: 1 },
       },

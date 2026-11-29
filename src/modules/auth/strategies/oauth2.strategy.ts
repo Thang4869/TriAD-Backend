@@ -10,6 +10,7 @@ import type {
   OAuthProvider,
 } from "../application/ports/oauth-identity";
 import type { StateStore } from "passport-oauth2";
+import { AuthenticationError } from "@shared/errors/application-error";
 
 export function mapGoogleProfile(profile: GoogleProfile): OAuthIdentity {
   const email = profile.emails?.[0];
@@ -93,6 +94,12 @@ export function registerOAuthStrategies(
               mapGoogleProfile(profile),
             );
 
+            if (user.is2FAEnabled) {
+              throw new AuthenticationError(
+                "Two-factor verification is required for OAuth sign-in",
+              );
+            }
+
             const tokens = await authService.generateTokens(user);
             return done(null, { user, tokens });
           } catch (error) {
@@ -124,6 +131,12 @@ export function registerOAuthStrategies(
             const user = await authService.resolveOAuthIdentity(
               mapFacebookProfile(profile),
             );
+
+            if (user.is2FAEnabled) {
+              throw new AuthenticationError(
+                "Two-factor verification is required for OAuth sign-in",
+              );
+            }
 
             const tokens = await authService.generateTokens(user);
             return done(null, { user, tokens });

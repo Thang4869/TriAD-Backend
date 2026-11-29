@@ -1,6 +1,7 @@
 import { Money } from "@shared/value-objects/money";
 import {
   CartItemAddedEvent,
+  CartItemQuantityChangedEvent,
   CartItemRemovedEvent,
   CartClearedEvent,
 } from "@shared/domain/events/cart-events";
@@ -16,7 +17,13 @@ export class CartItem {
     public readonly productName: string,
     public readonly unitPrice: Money,
     public quantity: number,
-  ) {}
+  ) {
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+      throw new InvalidCartQuantityError(
+        "Quantity must be a positive safe integer",
+      );
+    }
+  }
 
   get total(): Money {
     return this.unitPrice.multiply(this.quantity);
@@ -41,6 +48,10 @@ export class CartItem {
       );
     if (this.quantity - amount < 0)
       throw new InvalidCartQuantityError("Quantity cannot be negative");
+    if (this.quantity - amount === 0)
+      throw new InvalidCartQuantityError(
+        "Quantity must remain positive; remove the item instead",
+      );
     this.quantity -= amount;
   }
 }
@@ -60,7 +71,17 @@ export class Cart extends AggregateRoot {
   }
 
   get items(): ReadonlyArray<CartItem> {
-    return Array.from(this._items.values());
+    // Never expose mutable child entities owned by the aggregate.
+    return Array.from(
+      this._items.values(),
+      (item) =>
+        new CartItem(
+          item.productId,
+          item.productName,
+          item.unitPrice,
+          item.quantity,
+        ),
+    );
   }
 
   get total(): Money {
@@ -108,9 +129,18 @@ export class Cart extends AggregateRoot {
       return;
     }
     const existing = this._items.get(productId)!;
-    const delta = quantity - existing.quantity;
+    const previousQuantity = existing.quantity;
+    if (quantity === previousQuantity) return;
     existing.quantity = quantity;
-    this.raise(new CartItemAddedEvent(this.id, this.userId, productId, delta));
+    this.raise(
+      new CartItemQuantityChangedEvent(
+        this.id,
+        this.userId,
+        productId,
+        previousQuantity,
+        quantity,
+      ),
+    );
   }
 
   removeItem(productId: string): void {

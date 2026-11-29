@@ -72,6 +72,24 @@ describe("idempotencyMiddleware", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it("rejects a cached state that does not match the persisted schema", async () => {
+    const requestHash = crypto.createHash("sha256").update("{}").digest("hex");
+    vi.mocked(redis.get).mockResolvedValueOnce(
+      JSON.stringify({
+        state: "UNKNOWN",
+        requestHash,
+        status: 200,
+        data: { id: "order-1" },
+      }),
+    );
+    req.headers = { "idempotency-key": "invalid-state" };
+
+    await idempotencyMiddleware()(req as Request, res as Response, next);
+
+    expect(res.status).not.toHaveBeenCalled();
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(ConflictError);
+  });
+
   it("must not replay user A response to user B with the same key", async () => {
     const cached = JSON.stringify({
       status: 200,

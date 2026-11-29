@@ -3,6 +3,7 @@ import passport from "passport";
 import { registerOAuthStrategies } from "@modules/auth/strategies/oauth2.strategy";
 import type { AuthService } from "@modules/auth/auth.service";
 import type { OAuthStateStorePort } from "@modules/auth/application/ports/oauth-state-store.port";
+import { AuthenticationError } from "@shared/errors/application-error";
 
 const originalEnv = { ...process.env };
 afterEach(() => {
@@ -177,6 +178,43 @@ describe("registerOAuthStrategies", () => {
     expect(auth.generateTokens).toHaveBeenCalledWith(user);
     expect(done).toHaveBeenCalledWith(null, { user, tokens });
   });
+
+  it.each(["google", "facebook"])(
+    "does not bypass 2FA for %s OAuth accounts",
+    async (provider) => {
+      if (provider === "google") {
+        process.env.GOOGLE_CLIENT_ID = "google-id";
+        process.env.GOOGLE_CLIENT_SECRET = "google-secret";
+      } else {
+        process.env.FACEBOOK_APP_ID = "facebook-id";
+        process.env.FACEBOOK_APP_SECRET = "facebook-secret";
+      }
+
+      const { auth, state } = dependencies();
+      const user = { id: "two-factor-user", is2FAEnabled: true };
+      vi.mocked(auth.resolveOAuthIdentity).mockResolvedValue(user as never);
+      registerOAuthStrategies(auth, state);
+
+      const done = vi.fn();
+      await getRegisteredStrategy(provider)._verify(
+        "access",
+        "refresh",
+        provider === "google"
+          ? {
+              id: "subject",
+              emails: [{ value: "user@example.com", verified: true }],
+            }
+          : { id: "subject", emails: [{ value: "user@example.com" }] },
+        done,
+      );
+
+      expect(auth.generateTokens).not.toHaveBeenCalled();
+      expect(done).toHaveBeenCalledWith(
+        expect.any(AuthenticationError),
+        undefined,
+      );
+    },
+  );
 
   it.each(["google", "facebook"])(
     "forwards %s profile callback failures to Passport",

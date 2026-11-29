@@ -1,5 +1,5 @@
 import prisma from "@core/database/prisma";
-import { Prisma } from "@prisma/client";
+import { toPrismaJsonInput } from "@shared/infrastructure/prisma-json";
 import type {
   ProjectionStore,
   ProductProjectionEvent,
@@ -27,7 +27,7 @@ export class PrismaProjectionStore implements ProjectionStore {
       tax: event.tax,
       shippingFee: event.shippingFee,
       total: event.total,
-      items: event.items as unknown as Prisma.InputJsonValue,
+      items: toPrismaJsonInput(event.items),
       placedAt: event.occurredAt,
       sourceVersion: requireSourceVersion(event.sourceVersion),
     });

@@ -1,5 +1,3 @@
-import type { Prisma } from "@prisma/client";
-
 export const AUDIT_OUTCOMES = ["SUCCESS", "FAILURE", "DENIED"] as const;
 export type AuditOutcome = (typeof AUDIT_OUTCOMES)[number];
 
@@ -48,7 +46,7 @@ export interface AuditLogPage {
     targetId: string | null;
     outcome: string;
     requestId: string;
-    metadata: Prisma.JsonValue | null;
+    metadata: unknown;
     createdAt: Date;
   }>;
   page: number;

@@ -63,7 +63,8 @@ and merging. Do not merge automatically.
 - Do not mark staging/production recovery claims DONE based on mocks or
   test-container timing alone.
 - Link relevant PRs, GitHub Issues, acceptance criteria, and observed CI
-  evidence in updated docs. Review [Improvement Checklist](docs/TriAD-Backend-Improvement-Checklist.md).
+  evidence in updated docs. Review [Improvement Checklist](docs/TriAD-Backend-Improvement-Checklist.md)
+  and follow the non-mutating [Release dry-run](docs/RELEASING.md) before any tag is created.
 
 ## License
 

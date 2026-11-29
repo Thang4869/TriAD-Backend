@@ -1,10 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
 const projectRoot = process.cwd();
 
 describe("OpenTelemetry HTTP auto-instrumentation export", () => {
-  it("exports an inbound Express HTTP span to an OTLP receiver", () => {
+  it("exports an inbound Express HTTP span to an OTLP receiver", async () => {
     const code = [
       'const http = require("node:http");',
       "const received = [];",
@@ -57,17 +57,24 @@ describe("OpenTelemetry HTTP auto-instrumentation export", () => {
       "});",
     ].join(String.fromCharCode(10));
 
-    const child = spawnSync(
+    const child = spawn(
       process.execPath,
-      ["-r", "ts-node/register", "-r", "tsconfig-paths/register", "-e", code],
+      [
+        "-r",
+        "ts-node/register/transpile-only",
+        "-r",
+        "tsconfig-paths/register",
+        "-e",
+        code,
+      ],
       {
         cwd: projectRoot,
-        encoding: "utf8",
-        timeout: 60_000,
         env: {
           ...process.env,
           NODE_ENV: "test",
           ENABLE_TRACING: "true",
+          OTEL_NODE_ENABLED_INSTRUMENTATIONS: "http,express",
+          OTEL_NODE_RESOURCE_DETECTORS: "none",
           OTEL_SERVICE_NAME: "triad-ci-http-export",
           OTEL_EXPORTER_OTLP_ENDPOINT: "",
           OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "",
@@ -76,12 +83,51 @@ describe("OpenTelemetry HTTP auto-instrumentation export", () => {
       },
     );
 
-    expect(child.error).toBeUndefined();
-    expect(child.status, String(child.stderr)).toBe(0);
-    expect(child.stdout).toContain("HTTP_STATUS=200");
-    expect(child.stdout).toContain("OTLP_REQUESTS=1");
-    expect(child.stdout).toContain("OTLP_CONTENT_TYPE_SUPPORTED=true");
-    expect(child.stdout).toContain("SERVICE_NAME_PRESENT=true");
-    expect(child.stdout).toContain("HTTP_ROUTE_PRESENT=true");
+    const result = await new Promise<{
+      error?: Error;
+      status: number | null;
+      stdout: string;
+      stderr: string;
+      timedOut: boolean;
+    }>((resolve) => {
+      let stdout = "";
+      let stderr = "";
+      let timedOut = false;
+      let settled = false;
+      const timeout = setTimeout(() => {
+        timedOut = true;
+        child.kill();
+      }, 60_000);
+
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk: string) => {
+        stderr += chunk;
+      });
+      child.once("error", (error) => {
+        clearTimeout(timeout);
+        if (settled) return;
+        settled = true;
+        resolve({ error, status: null, stdout, stderr, timedOut });
+      });
+      child.once("close", (status) => {
+        clearTimeout(timeout);
+        if (settled) return;
+        settled = true;
+        resolve({ status, stdout, stderr, timedOut });
+      });
+    });
+
+    expect(result.timedOut).toBe(false);
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain("HTTP_STATUS=200");
+    expect(result.stdout).toContain("OTLP_REQUESTS=1");
+    expect(result.stdout).toContain("OTLP_CONTENT_TYPE_SUPPORTED=true");
+    expect(result.stdout).toContain("SERVICE_NAME_PRESENT=true");
+    expect(result.stdout).toContain("HTTP_ROUTE_PRESENT=true");
   }, 70_000);
 });

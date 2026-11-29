@@ -11,6 +11,15 @@ function newCart(): Cart {
 }
 
 describe("CartItem", () => {
+  it.each([0, -1, 0.5, Number.MAX_SAFE_INTEGER + 1])(
+    "constructor rejects invalid quantity %s",
+    (quantity) => {
+      expect(() => new CartItem("p1", "Áo", new Money(1), quantity)).toThrow(
+        InvalidCartQuantityError,
+      );
+    },
+  );
+
   it("total = đơn giá × số lượng", () => {
     const item = new CartItem("p1", "Áo thun", new Money(50_000), 3);
 
@@ -35,12 +44,23 @@ describe("CartItem", () => {
     );
   });
 
-  it("decrease() trừ số lượng, cho phép về đúng 0", () => {
+  it("decrease() giảm số lượng nhưng giữ item hợp lệ", () => {
     const item = new CartItem("p1", "Áo thun", new Money(50_000), 2);
 
-    item.decrease(2);
+    item.decrease(1);
 
-    expect(item.quantity).toBe(0);
+    expect(item.quantity).toBe(1);
+  });
+
+  it("decrease() không cho item còn tồn tại với số lượng 0", () => {
+    const item = new CartItem("p1", "Áo thun", new Money(50_000), 2);
+
+    expect(() => item.decrease(2)).toThrow(
+      new InvalidCartQuantityError(
+        "Quantity must remain positive; remove the item instead",
+      ),
+    );
+    expect(item.quantity).toBe(2);
   });
 
   it("decrease() vượt quá số lượng hiện có bị chặn", () => {
@@ -62,6 +82,21 @@ describe("CartItem", () => {
 });
 
 describe("Cart.create", () => {
+  it("items getter returns defensive copies that cannot mutate aggregate state", () => {
+    const cart = newCart();
+    cart.addItem("p1", "Áo", new Money(50_000), 2);
+    cart.pullEvents();
+
+    const exposedItem = cart.items[0];
+    exposedItem.quantity = 99;
+    exposedItem.increase(1);
+
+    expect(cart.items[0].quantity).toBe(2);
+    expect(cart.total.getValue()).toBe(100_000);
+    expect(cart.itemCount).toBe(2);
+    expect(cart.domainEvents).toEqual([]);
+  });
+
   it("giỏ mới rỗng: không item, total 0, itemCount 0", () => {
     const cart = newCart();
 
@@ -130,17 +165,36 @@ describe("Cart.updateItemQuantity", () => {
     cart.updateItemQuantity("p1", 5);
 
     expect(cart.items[0].quantity).toBe(5);
-    expect(cart.domainEvents[0].metadata).toMatchObject({ quantity: 3 });
+    expect(cart.domainEvents[0].eventName).toBe("CartItemQuantityChanged");
+    expect(cart.domainEvents[0].metadata).toMatchObject({
+      previousQuantity: 2,
+      quantity: 5,
+    });
   });
 
-  it("delta âm khi giảm số lượng", () => {
+  it("giảm số lượng phát event quantity-changed với giá trị tuyệt đối", () => {
     const cart = newCart();
     cart.addItem("p1", "Áo", new Money(50_000), 5);
     cart.pullEvents();
 
     cart.updateItemQuantity("p1", 2);
 
-    expect(cart.domainEvents[0].metadata).toMatchObject({ quantity: -3 });
+    expect(cart.domainEvents[0].eventName).toBe("CartItemQuantityChanged");
+    expect(cart.domainEvents[0].metadata).toMatchObject({
+      previousQuantity: 5,
+      quantity: 2,
+    });
+  });
+
+  it("không phát event khi quantity không đổi", () => {
+    const cart = newCart();
+    cart.addItem("p1", "Áo", new Money(50_000), 2);
+    cart.pullEvents();
+
+    cart.updateItemQuantity("p1", 2);
+
+    expect(cart.items[0].quantity).toBe(2);
+    expect(cart.domainEvents).toEqual([]);
   });
 
   it("đặt quantity = 0 tương đương xoá item (raise CartItemRemoved)", () => {

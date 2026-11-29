@@ -13,6 +13,25 @@ export class CartItemAddedEvent extends BaseDomainEvent {
   }
 }
 
+export class CartItemQuantityChangedEvent extends BaseDomainEvent {
+  static readonly eventName = "CartItemQuantityChanged";
+
+  constructor(
+    public readonly cartId: string,
+    public readonly userId: string,
+    public readonly productId: string,
+    public readonly previousQuantity: number,
+    public readonly quantity: number,
+  ) {
+    super(cartId, "CartItemQuantityChanged", {
+      userId,
+      productId,
+      previousQuantity,
+      quantity,
+    });
+  }
+}
+
 export class CartItemRemovedEvent extends BaseDomainEvent {
   static readonly eventName = "CartItemRemoved";
 

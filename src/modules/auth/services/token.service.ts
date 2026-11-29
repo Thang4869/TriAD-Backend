@@ -305,12 +305,6 @@ export class TokenService implements AccessTokenVerifierPort {
       if (!tokenRecord) {
         throw new AuthenticationError("Invalid refresh token");
       }
-      if (tokenRecord.revokedAt !== null) {
-        await this.authRepository.revokeAllTokensInFamily(tokenRecord.familyId);
-        throw new AuthenticationError(
-          "Token revoked - possible theft detected",
-        );
-      }
       if (tokenRecord.expiresAt < new Date()) {
         throw new AuthenticationError("Refresh token expired");
       }
@@ -320,22 +314,46 @@ export class TokenService implements AccessTokenVerifierPort {
       if (tokenRecord.userId !== sub) {
         throw new AuthenticationError("User ID mismatch");
       }
+
       const latestToken =
         await this.authRepository.findActiveRefreshTokenByFamily(
           tokenRecord.familyId,
         );
-      const REFRESH_GRACE_PERIOD_SECONDS = 30;
-      if (latestToken && latestToken.id !== tokenRecord.id) {
-        const timeDiff =
-          (Date.now() - new Date(latestToken.createdAt).getTime()) / 1000;
-        if (timeDiff >= REFRESH_GRACE_PERIOD_SECONDS) {
-          await this.authRepository.revokeAllTokensInFamily(
-            tokenRecord.familyId,
-          );
-          throw new AuthenticationError(
-            "Token has been superseded - possible theft",
-          );
+      const replayAgeMs = latestToken
+        ? Date.now() - new Date(latestToken.createdAt).getTime()
+        : Number.POSITIVE_INFINITY;
+      const isRecentSuccessor =
+        latestToken !== null &&
+        latestToken.id !== tokenRecord.id &&
+        replayAgeMs >= 0 &&
+        replayAgeMs < 30_000;
+
+      if (tokenRecord.revokedAt !== null) {
+        if (isRecentSuccessor) {
+          // The rotation already succeeded elsewhere. Reject this replay,
+          // but preserve the successor session during the retry grace period.
+          throw new AuthenticationError("Refresh token already used");
         }
+
+        await this.authRepository.revokeAllTokensInFamily(tokenRecord.familyId);
+        throw new AuthenticationError(
+          "Token revoked - possible theft detected",
+        );
+      }
+
+      if (latestToken && latestToken.id !== tokenRecord.id) {
+        if (isRecentSuccessor) {
+          // Never rotate a superseded token: only the request that won the
+          // atomic rotation may receive the successor token.
+          throw new AuthenticationError("Refresh token already used");
+        }
+
+        await this.authRepository.revokeAllTokensInFamily(
+          tokenRecord.familyId,
+        );
+        throw new AuthenticationError(
+          "Token has been superseded - possible theft",
+        );
       }
       const accessToken = this.signAccessToken(
         tokenRecord.user,

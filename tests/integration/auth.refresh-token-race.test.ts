@@ -78,5 +78,22 @@ describe("Refresh token rotation race (integration)", () => {
     );
 
     expect(activeTokens).not.toBeNull();
+
+    // A sequential retry with the already-rotated token must not revoke the
+    // successor session while the 30-second replay grace period is active.
+    await expect(
+      service.refreshToken(issued.refreshToken),
+    ).rejects.toThrow(/already used/i);
+
+    const successor = await repository.findRefreshTokenWithUser(
+      succeeded?.refreshToken ?? "",
+    );
+    expect(successor).not.toBeNull();
+    expect(successor?.revokedAt).toBeNull();
+
+    const stillActive = await repository.findActiveRefreshTokenByFamily(
+      successor?.familyId ?? "",
+    );
+    expect(stillActive?.id).toBe(successor?.id);
   });
 });

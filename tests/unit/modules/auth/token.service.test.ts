@@ -332,7 +332,7 @@ describe("TokenService.refreshToken", () => {
     ).rejects.toThrow(/User ID mismatch/);
   });
 
-  it("cho phép dùng lại trong grace period 30s khi có token mới hơn", async () => {
+  it("rejects a superseded token inside the 30-second grace period without revoking its successor", async () => {
     const repo = createRepo({
       findRefreshTokenWithUser: vi.fn().mockResolvedValue(tokenRecord()),
       findActiveRefreshTokenByFamily: vi.fn().mockResolvedValue({
@@ -343,9 +343,29 @@ describe("TokenService.refreshToken", () => {
 
     await expect(
       new TokenService(repo, createTokenStore()).refreshToken("refresh-token"),
-    ).resolves.toBeDefined();
+    ).rejects.toThrow(/already used/i);
 
+    expect(repo.rotateRefreshToken).not.toHaveBeenCalled();
     expect(repo.revokeAllTokensInFamily).not.toHaveBeenCalled();
+  });
+
+  it("revokes the family when a revoked token is replayed after the grace period", async () => {
+    const repo = createRepo({
+      findRefreshTokenWithUser: vi.fn().mockResolvedValue(
+        tokenRecord({ revokedAt: new Date(Date.now() - 60_000) }),
+      ),
+      findActiveRefreshTokenByFamily: vi.fn().mockResolvedValue({
+        id: "rt-2",
+        createdAt: new Date(Date.now() - 60_000),
+      }),
+    });
+
+    await expect(
+      new TokenService(repo, createTokenStore()).refreshToken("refresh-token"),
+    ).rejects.toThrow(/theft/i);
+
+    expect(repo.revokeAllTokensInFamily).toHaveBeenCalledWith("fam-1");
+    expect(repo.rotateRefreshToken).not.toHaveBeenCalled();
   });
 
   it("chặn token đã bị thay thế khi quá grace period", async () => {

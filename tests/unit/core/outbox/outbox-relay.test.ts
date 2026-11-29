@@ -87,6 +87,8 @@ describe("OutboxRelay.pollOnce", () => {
     handlerTracker = createHandlerTracker();
   });
 
+  afterEach(() => vi.useRealTimers());
+
   it("không publish gì khi không có row chờ xử lý", async () => {
     vi.mocked(store.claimBatch).mockResolvedValue([] as never);
     const publish = vi.fn();
@@ -542,8 +544,9 @@ describe("OutboxRelay.pollOnce", () => {
       },
     );
 
+    vi.useFakeTimers();
     const poll = relay.pollOnce();
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await vi.advanceTimersByTimeAsync(25);
     expect(store.renewClaims).toHaveBeenCalledWith(
       expect.any(String),
       ["outbox-1"],
@@ -561,8 +564,9 @@ describe("OutboxRelay.pollOnce", () => {
       heartbeatIntervalMs: 10,
     });
 
+    vi.useFakeTimers();
     await relay.pollOnce();
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await vi.advanceTimersByTimeAsync(25);
 
     expect(store.renewClaims).not.toHaveBeenCalled();
   });
@@ -655,6 +659,8 @@ describe("OutboxRelay lease-loss and retry edge cases", () => {
     store = createStore();
     handlerTracker = createHandlerTracker();
   });
+
+  afterEach(() => vi.useRealTimers());
 
   it("does not count a published event when the lease update loses ownership", async () => {
     vi.mocked(store.claimBatch).mockResolvedValue([ROW] as never);
@@ -754,8 +760,9 @@ describe("OutboxRelay lease-loss and retry edge cases", () => {
       { heartbeatIntervalMs: 10 },
     );
 
+    vi.useFakeTimers();
     const polling = relay.pollOnce();
-    await new Promise((resolve) => setTimeout(resolve, 35));
+    await vi.advanceTimersByTimeAsync(35);
 
     expect(store.renewClaims).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(
@@ -789,13 +796,14 @@ describe("OutboxRelay lease-loss and retry edge cases", () => {
       { heartbeatIntervalMs: 10 },
     );
 
+    vi.useFakeTimers();
     const polling = relay.pollOnce();
-    await new Promise((resolve) => setTimeout(resolve, 35));
+    await vi.advanceTimersByTimeAsync(35);
 
     expect(store.renewClaims).toHaveBeenCalledTimes(1);
 
     releaseRenewal([ROW.id]);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await vi.advanceTimersByTimeAsync(5);
     releasePublish();
     await polling;
   });
@@ -818,8 +826,9 @@ describe("OutboxRelay lease-loss and retry edge cases", () => {
       { heartbeatIntervalMs: 10 },
     );
 
+    vi.useFakeTimers();
     const polling = relay.pollOnce();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.advanceTimersByTimeAsync(20);
 
     expect(logger.warn).toHaveBeenCalledWith(
       "OutboxRelay heartbeat failed",

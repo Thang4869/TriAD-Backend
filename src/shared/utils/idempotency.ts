@@ -15,9 +15,9 @@ export const cacheIdempotentResponse = async (
   );
 };
 
-export const getCachedIdempotentResponse = async <T = unknown>(
+export const getCachedIdempotentResponse = async (
   key: string,
-): Promise<T | null> => {
+): Promise<unknown | null> => {
   const data = await redis.get(`${IDEMPOTENCY_PREFIX}${key}`);
-  return data ? (JSON.parse(data) as T) : null;
+  return data ? JSON.parse(data) : null;
 };

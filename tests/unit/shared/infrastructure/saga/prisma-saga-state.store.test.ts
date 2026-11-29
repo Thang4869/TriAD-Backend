@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@core/database/prisma";
 import { PrismaSagaStateStore } from "@shared/infrastructure/saga/prisma-saga-state.store";
+import { z } from "zod";
 
 vi.mock("@core/database/prisma", () => ({
   default: {
@@ -17,7 +18,10 @@ type TestSagaState = {
 };
 
 describe("PrismaSagaStateStore", () => {
-  const store = new PrismaSagaStateStore<TestSagaState>("CheckoutSaga");
+  const store = new PrismaSagaStateStore<TestSagaState>(
+    "CheckoutSaga",
+    z.object({ step: z.string(), orderId: z.string() }),
+  );
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -44,6 +48,20 @@ describe("PrismaSagaStateStore", () => {
     expect(prisma.sagaState.findUnique).toHaveBeenCalledWith({
       where: { id: "saga-1" },
     });
+  });
+
+  it("load() từ chối state persistence không đúng schema", async () => {
+    vi.mocked(prisma.sagaState.findUnique).mockResolvedValue({
+      id: "saga-1",
+      sagaType: "CheckoutSaga",
+      state: { step: 42, orderId: "order-1" },
+      version: 1,
+      completedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    await expect(store.load("saga-1")).rejects.toThrow();
   });
 
   it("load() trả undefined khi saga không tồn tại", async () => {

@@ -1,5 +1,6 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import prisma from "@core/database/prisma";
+import { toPrismaJsonInput } from "@shared/infrastructure/prisma-json";
 import type { AuditRepository } from "../application/audit.repository.port";
 import type {
   AuditEventInput,
@@ -18,7 +19,10 @@ export class PrismaAuditRepository implements AuditRepository {
         targetId: input.targetId,
         outcome: input.outcome,
         requestId: input.requestId,
-        metadata: input.metadata as Prisma.InputJsonValue | undefined,
+        metadata:
+          input.metadata === undefined
+            ? undefined
+            : toPrismaJsonInput(input.metadata),
       },
     });
   }

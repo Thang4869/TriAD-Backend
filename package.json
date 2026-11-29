@@ -23,6 +23,8 @@
     "test:integration:coverage": "vitest run --config vitest.workspace.mts --project integration --coverage",
     "test:integration:watch": "vitest --config vitest.workspace.mts --project integration",
     "test:contract": "vitest run --config vitest.workspace.mts --project unit tests/unit/config/openapi.contract.test.ts",
+    "openapi:export": "node scripts/export-openapi.cjs",
+    "release:dry-run": "node scripts/release-dry-run.cjs",
     "test:chaos": "ts-node -r tsconfig-paths/register scripts/chaos-outbox.ts",
     "smoke:staging": "node scripts/smoke-staging.cjs",
     "outbox:replay": "ts-node -r tsconfig-paths/register scripts/outbox-replay-dead-letters.ts",

@@ -6,7 +6,7 @@ _TypeScript · Node.js · PostgreSQL · Redis · Clean Architecture · DDD · Re
 
 TriAD is an independently developed **backend-focused portfolio project**, shared under the **MIT License** for students, developers and contributors to explore how an e-commerce application is modeled, tested and operated beyond the UI. It is a working codebase with documented trade-offs and CI evidence—not a claim that every production deployment condition has been proven.
 
-**Start here:** [Architecture](docs/ARCHITECTURE.md) · [Technical learning path](docs/LEARNING_GUIDE.md) · [CI & test evidence](https://github.com/Thang4869/TriAD-Backend/actions) · [Known limitations](docs/TriAD-Backend-Improvement-Checklist.md) · [MIT License](LICENSE)
+**Start here:** [Staging demo](https://triad-staging-three.vercel.app) · [Architecture](docs/ARCHITECTURE.md) · [Technical learning path](docs/LEARNING_GUIDE.md) · [Static OpenAPI contract](docs/openapi.json) · [Portfolio evidence](docs/PORTFOLIO_EVIDENCE.md) · [Release procedure](docs/RELEASING.md) · [CI & test evidence](https://github.com/Thang4869/TriAD-Backend/actions) · [Known limitations](docs/TriAD-Backend-Improvement-Checklist.md) · [MIT License](LICENSE)
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue)
 ![Node.js](https://img.shields.io/badge/Node.js-22-green)
@@ -32,9 +32,10 @@ Frontend repository: [Thang4869/TriAD-12](https://github.com/Thang4869/TriAD-12)
 | Durable side effects  | Transactional Outbox, handler tracker, lease recovery and dead letters             | [Outbox recovery tests](tests/integration/auth.registration-process-crash.test.ts), [durability runbook](docs/EVENT_DURABILITY.md)                |
 | Read-side consistency | CQRS read models, monotonic source versions and rebuild tools                      | [Projection ordering tests](tests/integration/projection.ordering.test.ts), [operations](docs/OPERATIONS.md)                                      |
 | Recovery operations   | Isolated PostgreSQL backup/restore and read-model rebuild job                      | [Recovery drill](docs/RECOVERY_DRILL.md), [CI workflow](.github/workflows/ci.yml)                                                                 |
-| Delivery quality      | Typecheck, lint, architecture, contract, coverage, image-runtime and full-stack CI | [GitHub Actions](https://github.com/Thang4869/TriAD-Backend/actions), [checklist](docs/TriAD-Backend-Improvement-Checklist.md)                    |
+| Delivery quality      | Typecheck, lint, architecture, contract, coverage, image-runtime and full-stack CI | [GitHub Actions](https://github.com/Thang4869/TriAD-Backend/actions), [portfolio evidence](docs/PORTFOLIO_EVIDENCE.md), [checklist](docs/TriAD-Backend-Improvement-Checklist.md) |
+| API contract          | Static OpenAPI 3.0.0 artifact with 36 documented API paths; local-only server URL | [openapi.json](docs/openapi.json), [export and security notes](docs/OPENAPI.md), [contract tests](tests/unit/config/openapi.contract.test.ts) |
 
-**What this project does not claim:** independently certified production readiness, a measured production RTO/RPO or SLO, exactly-once SMTP delivery, or a live payment gateway. The repository tracks these as explicit engineering decisions and open validation gates rather than hiding them.
+**What this project does not claim:** independently certified production readiness, a measured production RTO/RPO or SLO, exactly-once SMTP delivery, a production-grade public HTTPS service with a fully verified hosted checkout journey, or a live payment gateway. A free-tier staging demo is available for read-only smoke paths; its authenticated checkout and recovery guarantees are evidenced separately by isolated CI runs. The static OpenAPI contract is not itself a deployed service.
 
 **For students:** start with a single checkout request, follow the aggregate → transaction → outbox → projection flow, run the corresponding tests, then examine failure and recovery scenarios. The [learning guide](docs/LEARNING_GUIDE.md) provides a reproducible reading order.
 
@@ -276,7 +277,7 @@ Development endpoints:
 - Metrics: `http://localhost:5000/metrics`
 - Jaeger UI: `http://localhost:16686`
 
-> `/api/docs` and `/metrics` are not mounted by the application in production.
+> `/api/docs` and `/metrics` are not mounted by the application in production. The reviewer-facing static contract is [`docs/openapi.json`](docs/openapi.json); regenerate it with `npm run openapi:export` and verify it with `npm run test:contract`. Its server URL is pinned to localhost and does not imply a deployed backend.
 
 ### 5.2 Frontend Integration
 
@@ -576,4 +577,4 @@ This project is an educational engineering reference and portfolio work, **not a
 
 ## Production-readiness acceptance gates
 
-This portfolio documents implementation and CI evidence separately from environmental verification. The [Current work checklist](docs/TriAD-Backend-Improvement-Checklist.md) tracks release hygiene, portfolio/demo evidence, SMTP delivery, repeatable performance/mutation evidence, production-grade recovery limits, and RTO/RPO/SLO measurement. Hosted OTLP ingestion and trace visibility for staging were verified on 2026-11-25; this is not a production SLO or complete tracing-coverage claim. The selected free-demo backup/cutover/post-cutover restore acceptance is complete and documented in [the recovery runbook](docs/RECOVERY_DRILL.md). Proxy/security verification has separate accepted evidence; do not list it as an open gate. No end-to-end production acceptance is claimed simply because automated CI passes.
+This portfolio documents implementation and CI evidence separately from environmental verification. The [Portfolio evidence guide](docs/PORTFOLIO_EVIDENCE.md) links the latest CI artifacts, mutation/recovery evidence and local k6 benchmark limits. The [Current work checklist](docs/TriAD-Backend-Improvement-Checklist.md) tracks release hygiene, portfolio/demo evidence, SMTP delivery, repeatable performance/mutation evidence, production-grade recovery limits, and RTO/RPO/SLO measurement. Hosted OTLP ingestion and trace visibility for staging were verified on 2026-11-25; this is not a production SLO or complete tracing-coverage claim. The selected free-demo backup/cutover/post-cutover restore acceptance is complete and documented in [the recovery runbook](docs/RECOVERY_DRILL.md). Proxy/security verification has separate accepted evidence; do not list it as an open gate. No end-to-end production acceptance is claimed simply because automated CI passes.

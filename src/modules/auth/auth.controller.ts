@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { z } from "zod";
 import { AuthService, TwoFactorRequired, AuthTokens } from "./auth.service";
 import { logger } from "@core/logger/winston";
 import {
@@ -19,12 +20,12 @@ import {
   sendMessage,
 } from "@shared/utils/api-response";
 
-interface OAuthCallbackUser {
-  tokens: {
-    accessToken: string;
-    refreshToken: string;
-  };
-}
+const OAuthCallbackUserSchema = z.object({
+  tokens: z.object({
+    accessToken: z.string().min(1),
+    refreshToken: z.string().min(1),
+  }),
+});
 
 const cookieOptions = (maxAge: number) => ({
   httpOnly: true,
@@ -42,7 +43,7 @@ function is2FAResult(result: unknown): result is TwoFactorRequired {
     typeof result === "object" &&
     result !== null &&
     "requires2FA" in result &&
-    (result as TwoFactorRequired).requires2FA === true
+    result.requires2FA === true
   );
 }
 
@@ -68,6 +69,14 @@ export class AuthController {
     const token = req.query.token as string;
     if (!token) throw new ValidationError("Verification token is required");
     const result = await this.service.verifyEmail(token);
+    if (is2FAResult(result)) {
+      sendSuccess(res, {
+        requires2FA: true,
+        preAuthToken: result.preAuthToken,
+        message: result.message,
+      });
+      return;
+    }
     const csrfToken = this.setAuthCookies(
       res,
       result.accessToken,
@@ -187,7 +196,7 @@ export class AuthController {
 
   googleCallback = async (req: Request, res: Response) => {
     try {
-      const { tokens } = req.user as unknown as OAuthCallbackUser;
+      const { tokens } = OAuthCallbackUserSchema.parse(req.user);
       this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
       res.redirect(config.FRONTEND_URL);
     } catch (error) {
@@ -198,7 +207,7 @@ export class AuthController {
 
   facebookCallback = async (req: Request, res: Response) => {
     try {
-      const { tokens } = req.user as unknown as OAuthCallbackUser;
+      const { tokens } = OAuthCallbackUserSchema.parse(req.user);
       this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
       res.redirect(config.FRONTEND_URL);
     } catch (error) {

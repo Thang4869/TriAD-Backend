@@ -166,6 +166,33 @@ describe("AuthController", () => {
     );
   });
 
+  it("returns a TOTP challenge after email verification for 2FA accounts", async () => {
+    const service = {
+      verifyEmail: vi.fn().mockResolvedValue({
+        requires2FA: true,
+        preAuthToken: "pre-auth",
+        message: "2FA required",
+      }),
+    } as unknown as AuthService;
+    const res = response();
+
+    await new AuthController(service).verifyEmail(
+      request({ query: { token: "stale-verification-token" } }),
+      res,
+      vi.fn(),
+    );
+
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: {
+        requires2FA: true,
+        preAuthToken: "pre-auth",
+        message: "2FA required",
+      },
+    });
+    expect(res.cookie).not.toHaveBeenCalled();
+  });
+
   it("rejects email verification without a token", async () => {
     const service = { verifyEmail: vi.fn() } as unknown as AuthService;
     const next = vi.fn();
@@ -524,6 +551,20 @@ describe("AuthController", () => {
     expect(facebookResponse.redirect).toHaveBeenCalledWith(config.FRONTEND_URL);
     expect(googleResponse.cookie).toHaveBeenCalledTimes(3);
     expect(facebookResponse.cookie).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects malformed OAuth token payloads without setting auth cookies", async () => {
+    const res = response();
+
+    await new AuthController({} as AuthService).googleCallback(
+      request({ user: { tokens: { accessToken: 123, refreshToken: "" } } }),
+      res,
+    );
+
+    expect(res.cookie).not.toHaveBeenCalled();
+    expect(res.redirect).toHaveBeenCalledWith(
+      expect.stringMatching(/\\?error=auth_failed$/),
+    );
   });
 
   it("redirects Facebook OAuth callback failures to the frontend error URL", async () => {

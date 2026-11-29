@@ -78,6 +78,9 @@ export class AuthService {
 
     if (foundUser.isVerified) {
       await this.tokenStore.delete(`email-verify:${token}`);
+      if (foundUser.is2FAEnabled) {
+        return this.createTwoFactorChallenge(foundUser.id);
+      }
       return this.tokenService.generateTokens(foundUser);
     }
 
@@ -92,6 +95,9 @@ export class AuthService {
     });
     await this.tokenStore.delete(`email-verify:${token}`);
     // UserEmailVerified has no durable subscriber; do not publish best-effort events.
+    if (updatedUser.is2FAEnabled) {
+      return this.createTwoFactorChallenge(updatedUser.id);
+    }
     return this.tokenService.generateTokens(updatedUser);
   }
 
@@ -117,13 +123,7 @@ export class AuthService {
       throw new AuthenticationError("Please verify your email");
 
     if (user.is2FAEnabled) {
-      return {
-        requires2FA: true,
-        preAuthToken: await this.tokenService.issueTwoFactorPreAuthToken(
-          user.id,
-        ),
-        message: "2FA required",
-      };
+      return this.createTwoFactorChallenge(user.id);
     }
 
     return this.tokenService.generateTokens(user);
@@ -152,6 +152,16 @@ export class AuthService {
 
   async refreshToken(refreshToken: string) {
     return this.tokenService.refreshToken(refreshToken);
+  }
+
+  private async createTwoFactorChallenge(
+    userId: string,
+  ): Promise<TwoFactorRequired> {
+    return {
+      requires2FA: true,
+      preAuthToken: await this.tokenService.issueTwoFactorPreAuthToken(userId),
+      message: "2FA required",
+    };
   }
 
   async resolveOAuthIdentity(data: OAuthIdentity): Promise<AuthUser> {

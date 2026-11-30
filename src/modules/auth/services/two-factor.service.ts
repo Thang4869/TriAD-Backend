@@ -2,6 +2,7 @@ import speakeasy from "speakeasy";
 import {
   ValidationError,
   AuthenticationError,
+  ConflictError,
 } from "@shared/errors/application-error";
 import { TokenStorePort } from "../application/ports/token-store.port";
 import type { IAuthRepository } from "../application/ports/auth.repository.port";
@@ -23,6 +24,9 @@ export class TwoFactorService {
     const user = await this.authRepository.findUserById(userId);
     if (!user) {
       throw new ValidationError("User not found");
+    }
+    if (user.is2FAEnabled) {
+      throw new ConflictError("2FA is already enabled");
     }
 
     const issuer = config.TOTP_ISSUER;

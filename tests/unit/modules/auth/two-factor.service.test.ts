@@ -7,6 +7,7 @@ import type { TokenStorePort } from "@modules/auth/application/ports/token-store
 import {
   ValidationError,
   AuthenticationError,
+  ConflictError,
 } from "@shared/errors/application-error";
 import config from "@config";
 import { encryptTotpSecret } from "@modules/auth/services/totp-secret.crypto";
@@ -59,6 +60,18 @@ describe("TwoFactorService uncovered branches", () => {
       ValidationError,
     );
     expect(repository.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("prevents replacing an active 2FA secret", async () => {
+    const activeUser = { ...user, is2FAEnabled: true };
+    const { service, repository } = setup(activeUser);
+
+    await expect(service.enable2FA("user-1")).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(repository.updateUser).not.toHaveBeenCalled();
+    expect(activeUser.totpSecret).toBe(user.totpSecret);
+    expect(activeUser.is2FAEnabled).toBe(true);
   });
 
   it("stores an encrypted secret while leaving 2FA disabled until verified", async () => {

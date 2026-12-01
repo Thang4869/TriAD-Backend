@@ -150,6 +150,19 @@ describe("CatalogService.findAll", () => {
     );
   });
 
+  it("ánh xạ public sortBy rating sang projection field avgRating", async () => {
+    const repository = createCatalogRead();
+
+    await createService(repository).findAll({
+      sortBy: "rating",
+      sortOrder: "desc",
+    });
+
+    expect(repository.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { avgRating: "desc" } }),
+    );
+  });
+
   it("trả avgRating/reviewCount từ catalog projection", async () => {
     const repository = createCatalogRead({
       findMany: vi.fn().mockResolvedValue([

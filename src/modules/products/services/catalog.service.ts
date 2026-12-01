@@ -52,9 +52,14 @@ export class CatalogService {
       .build()
       .toFilter();
 
-    const orderBy: ProductCatalogSort = {
-      [sortBy]: sortOrder,
-    };
+    const orderBy: ProductCatalogSort =
+      sortBy === "rating"
+        ? { avgRating: sortOrder }
+        : sortBy === "price"
+          ? { price: sortOrder }
+          : sortBy === "name"
+            ? { name: sortOrder }
+            : { createdAt: sortOrder };
 
     const [products, total] = await Promise.all([
       this.catalogRead.findMany({

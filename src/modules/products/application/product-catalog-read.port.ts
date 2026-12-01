@@ -3,7 +3,12 @@ import type { ProductFilter } from "../domain/specifications/product-specificati
 
 export type ProductCatalogSortOrder = "asc" | "desc";
 
-export type ProductCatalogSort = Record<string, ProductCatalogSortOrder>;
+export type ProductCatalogSortField =
+  "createdAt" | "price" | "name" | "avgRating" | "productId";
+
+export type ProductCatalogSort = {
+  [Field in ProductCatalogSortField]: Record<Field, ProductCatalogSortOrder>;
+}[ProductCatalogSortField];
 
 export interface ProductCatalogQuery {
   where?: ProductFilter;

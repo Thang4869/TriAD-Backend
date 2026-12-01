@@ -65,6 +65,19 @@ describe("PrismaProductCatalogReadRepository", () => {
     });
   });
 
+  it("passes avgRating sorting to the Prisma projection query", async () => {
+    await new PrismaProductCatalogReadRepository().findMany({
+      orderBy: { avgRating: "desc" },
+    });
+
+    expect(mocks.findMany).toHaveBeenCalledWith({
+      where: undefined,
+      orderBy: { avgRating: "desc" },
+      skip: undefined,
+      take: undefined,
+    });
+  });
+
   it("counts catalog rows using the supplied filter", async () => {
     mocks.count.mockResolvedValue(9);
     await expect(

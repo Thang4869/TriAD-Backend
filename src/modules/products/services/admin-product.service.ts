@@ -7,11 +7,11 @@ import type {
   CreateProductData,
   IProductsRepository,
   UpdateProductData,
+  ProductSort,
 } from "../application/ports/products.repository.port";
 import { Product } from "../domain/product.entity";
 import { ProductImageService } from "./product-image.service";
 import { ProductSpecificationBuilder } from "../domain/specifications/product-specification";
-import type { ProductCatalogSort } from "../application/product-catalog-read.port";
 
 const DEFAULT_ADMIN_LIMIT = 20;
 const MAX_PAGE_LIMIT = 50;
@@ -50,9 +50,14 @@ export class AdminProductService {
       .build()
       .toFilter();
 
-    const orderBy: ProductCatalogSort = {
-      [sortBy]: sortOrder,
-    };
+    const orderBy: ProductSort =
+      sortBy === "price"
+        ? { price: sortOrder }
+        : sortBy === "name"
+          ? { name: sortOrder }
+          : sortBy === "stock"
+            ? { stock: sortOrder }
+            : { createdAt: sortOrder };
 
     const [products, total] = await Promise.all([
       this.repository.findManyAdmin({ where, orderBy, skip, take: safeLimit }),

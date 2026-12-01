@@ -7,12 +7,16 @@ import type {
   ProductWithRatingReviews,
   ProductWithShortReviews,
 } from "../product-models";
-export type ProductCatalogSortOrder = "asc" | "desc";
+export type ProductSortOrder = "asc" | "desc";
 
-export type ProductCatalogSort = Record<string, ProductCatalogSortOrder>;
+export type ProductSortField = "createdAt" | "price" | "name" | "stock";
+
+export type ProductSort = {
+  [Field in ProductSortField]: Record<Field, ProductSortOrder>;
+}[ProductSortField];
 export interface ProductListQuery {
   where: ProductFilter;
-  orderBy: ProductCatalogSort;
+  orderBy: ProductSort;
   skip: number;
   take: number;
 }

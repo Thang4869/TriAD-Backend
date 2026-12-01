@@ -235,4 +235,49 @@ describe("projection read adapters (integration, real DB)", () => {
     await expect(dashboard.getTotalUsersCount()).resolves.toBe(42);
     await expect(dashboard.getTotalProductsCount()).resolves.toBe(8);
   });
+
+  it("sorts catalog projection by avgRating in ascending and descending order", async () => {
+    const category = `rating-sort-${Date.now()}`;
+    const products = [
+      { productId: `rating-low-${Date.now()}`, avgRating: 2.1 },
+      { productId: `rating-high-${Date.now()}`, avgRating: 4.8 },
+    ];
+
+    await prisma.productCatalogProjection.createMany({
+      data: products.map((product, index) => ({
+        productId: product.productId,
+        name: `Rating product ${index}`,
+        description: null,
+        price: 100,
+        stock: 5,
+        category,
+        images: [],
+        slug: `${product.productId}-slug`,
+        isActive: true,
+        avgRating: product.avgRating,
+        reviewCount: 3,
+        searchText: `rating product ${index}`,
+      })),
+    });
+
+    const descending = await catalog.findMany({
+      where: { isActive: true, category },
+      orderBy: { avgRating: "desc" },
+      take: 2,
+    });
+    const ascending = await catalog.findMany({
+      where: { isActive: true, category },
+      orderBy: { avgRating: "asc" },
+      take: 2,
+    });
+
+    expect(descending.map((product) => product.id)).toEqual([
+      products[1].productId,
+      products[0].productId,
+    ]);
+    expect(ascending.map((product) => product.id)).toEqual([
+      products[0].productId,
+      products[1].productId,
+    ]);
+  });
 });

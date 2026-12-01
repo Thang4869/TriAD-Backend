@@ -15,8 +15,7 @@ export class PrismaProductCatalogReadRepository implements ProductCatalogReadPor
   ): Promise<ProductListItemResponse[]> {
     const rows = await prisma.productCatalogProjection.findMany({
       where: query.where as Prisma.ProductCatalogProjectionWhereInput,
-      orderBy:
-        query.orderBy as Prisma.ProductCatalogProjectionOrderByWithRelationInput,
+      orderBy: query.orderBy,
       skip: query.skip,
       take: query.take,
     });

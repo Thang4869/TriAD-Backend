@@ -70,7 +70,7 @@ const createTokenStore = () => ({
   get: vi.fn().mockResolvedValue(null),
   set: vi.fn().mockResolvedValue(undefined),
   delete: vi.fn().mockResolvedValue(undefined),
-  getAndDelete: vi.fn().mockResolvedValue(null),
+  getAndDelete: vi.fn().mockResolvedValue("user-id"),
   setIfAbsent: vi.fn().mockResolvedValue(true),
 });
 
@@ -691,7 +691,7 @@ describe("AuthService", () => {
 
       const result = await service.verifyEmail("stale-token");
 
-      expect(tokenStore.delete).toHaveBeenCalledWith(
+      expect(tokenStore.getAndDelete).toHaveBeenCalledWith(
         "email-verify:stale-token",
       );
       expect(result).toEqual({
@@ -714,7 +714,9 @@ describe("AuthService", () => {
 
       const result = await service.verifyEmail("token");
 
-      expect(tokenStore.delete).toHaveBeenCalledWith("email-verify:token");
+      expect(tokenStore.getAndDelete).toHaveBeenCalledWith(
+        "email-verify:token",
+      );
       expect(repository.updateUser).not.toHaveBeenCalled();
       expect(result).toHaveProperty("accessToken");
     });
@@ -772,7 +774,7 @@ describe("AuthService", () => {
       await expect(service.verifyEmail("token")).rejects.toThrow(
         "database temporarily unavailable",
       );
-      expect(tokenStore.delete).not.toHaveBeenCalled();
+      expect(tokenStore.getAndDelete).not.toHaveBeenCalled();
       expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
     });
 
@@ -789,8 +791,42 @@ describe("AuthService", () => {
 
       const updateOrder = vi.mocked(repository.updateUser).mock
         .invocationCallOrder[0];
-      const deleteOrder = tokenStore.delete.mock.invocationCallOrder[0];
-      expect(updateOrder).toBeLessThan(deleteOrder);
+      const consumeOrder = tokenStore.getAndDelete.mock.invocationCallOrder[0];
+      expect(updateOrder).toBeLessThan(consumeOrder);
+    });
+
+    it("rejects the concurrent request that loses the atomic token-consumption race", async () => {
+      tokenStore.get.mockResolvedValue("user-id");
+      tokenStore.getAndDelete
+        .mockResolvedValueOnce("user-id")
+        .mockResolvedValueOnce(null);
+      repository.findUserById = vi.fn().mockResolvedValue({
+        ...baseUser,
+        isVerified: false,
+      });
+      repository.updateUser = vi.fn().mockResolvedValue({
+        ...baseUser,
+        isVerified: true,
+      });
+
+      const results = await Promise.allSettled([
+        service.verifyEmail("shared-token"),
+        service.verifyEmail("shared-token"),
+      ]);
+
+      expect(
+        results.filter((result) => result.status === "fulfilled"),
+      ).toHaveLength(1);
+      expect(
+        results.filter((result) => result.status === "rejected"),
+      ).toHaveLength(1);
+      const rejected = results.find((result) => result.status === "rejected");
+      expect(rejected).toMatchObject({
+        status: "rejected",
+        reason: expect.any(ValidationError),
+      });
+      expect(mockTokenService.generateTokens).toHaveBeenCalledOnce();
+      expect(tokenStore.getAndDelete).toHaveBeenCalledTimes(2);
     });
 
     it("returns tokens directly if user is already verified (real generateTokens)", async () => {
@@ -804,7 +840,9 @@ describe("AuthService", () => {
 
       expect(result).toHaveProperty("accessToken");
       expect(repository.updateUser).not.toHaveBeenCalled();
-      expect(tokenStore.delete).toHaveBeenCalledWith("email-verify:token");
+      expect(tokenStore.getAndDelete).toHaveBeenCalledWith(
+        "email-verify:token",
+      );
     });
   });
 

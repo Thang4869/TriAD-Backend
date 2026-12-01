@@ -77,7 +77,14 @@ export class AuthService {
     if (!foundUser) throw new ValidationError("User not found");
 
     if (foundUser.isVerified) {
-      await this.tokenStore.delete(`email-verify:${token}`);
+      const consumedUserId = await this.tokenStore.getAndDelete(
+        `email-verify:${token}`,
+      );
+      if (consumedUserId !== userId) {
+        throw new ValidationError(
+          "Verification link is invalid or has expired",
+        );
+      }
       if (foundUser.is2FAEnabled) {
         return this.createTwoFactorChallenge(foundUser.id);
       }
@@ -87,13 +94,17 @@ export class AuthService {
     const user = UserEntity.hydrate(toEntityData(foundUser));
     user.verify();
 
-    // A failed database write must not consume the only verification link.
-    // If Redis deletion fails after the commit, retry sees an already-verified
-    // user and can safely finish token cleanup.
+    // Persist verification before atomically consuming the one-use link.
+    // If persistence fails, the token remains available for a safe retry.
     const updatedUser = await this.repository.updateUser(user.id, {
       isVerified: true,
     });
-    await this.tokenStore.delete(`email-verify:${token}`);
+    const consumedUserId = await this.tokenStore.getAndDelete(
+      `email-verify:${token}`,
+    );
+    if (consumedUserId !== userId) {
+      throw new ValidationError("Verification link is invalid or has expired");
+    }
     // UserEmailVerified has no durable subscriber; do not publish best-effort events.
     if (updatedUser.is2FAEnabled) {
       return this.createTwoFactorChallenge(updatedUser.id);

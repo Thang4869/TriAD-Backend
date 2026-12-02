@@ -85,7 +85,7 @@ describe("PrismaProjectionStore", () => {
     mockedPrisma.$transaction.mockImplementation((callback) =>
       callback(mockedPrisma),
     );
-    mockedPrisma.$queryRaw.mockResolvedValue([]);
+    mockedPrisma.$queryRaw.mockResolvedValue([{ productId: "product-1" }]);
   });
 
   it("upserts an order history projection", async () => {

@@ -5,6 +5,7 @@ import type { DomainEvent } from "@shared/domain/events/domain-event";
 import { OutboxRelay } from "@core/outbox/outbox-relay";
 import { PrismaOutboxRelayStore } from "@core/outbox/prisma-outbox-relay.store";
 import { writeProductCatalogProjection } from "@core/outbox/projection-writer";
+import { refreshProductRatingProjection } from "@core/outbox/projection-rating";
 import prisma from "@core/database/prisma";
 
 const tracker = {
@@ -281,5 +282,123 @@ describe("outbox relay concurrency (integration, real DB)", () => {
       publishedAt: expect.any(Date),
       lockOwner: null,
     });
+  });
+
+  it("retries a rating event after its product catalog projection is created", async () => {
+    const suffix = `rating-retry-${Date.now()}`;
+    const outboxId = `${suffix}-event`;
+    const userIds: string[] = [];
+    let productId: string | undefined;
+
+    try {
+      const product = await prisma.product.create({
+        data: {
+          id: suffix,
+          name: "Rating retry integration product",
+          price: 100,
+          category: "relay-test",
+          images: [],
+          slug: `${suffix}-slug`,
+        },
+      });
+      productId = product.id;
+
+      for (const [index, rating] of [4, 5].entries()) {
+        const user = await prisma.user.create({
+          data: {
+            email: `${suffix}-${index}@example.test`,
+            firstName: "Rating",
+            lastName: "Retry",
+          },
+        });
+        userIds.push(user.id);
+        await prisma.review.create({
+          data: { productId: product.id, userId: user.id, rating },
+        });
+      }
+
+      const reviewEvent = {
+        eventName: "ReviewCreated",
+        aggregateId: product.id,
+        occurredAt: new Date(),
+        productId: product.id,
+      };
+      await prisma.outboxEvent.create({
+        data: {
+          id: outboxId,
+          eventName: reviewEvent.eventName,
+          aggregateId: reviewEvent.aggregateId,
+          occurredAt: reviewEvent.occurredAt,
+          payload: {
+            ...reviewEvent,
+            occurredAt: reviewEvent.occurredAt.toISOString(),
+          },
+        },
+      });
+
+      const bus = new EventBus();
+      bus.subscribe(
+        "ReviewCreated",
+        "rating-retry-integration-handler",
+        async (payload: DomainEvent & { productId: string }) => {
+          await prisma.$transaction((tx) =>
+            refreshProductRatingProjection(tx, payload.productId),
+          );
+        },
+      );
+      const relay = createRelay(new PrismaOutboxRelayStore(), bus, {
+        batchSize: 1,
+        leaseDurationSeconds: 10,
+        heartbeatIntervalMs: 2_000,
+      });
+
+      await relay.pollOnce();
+
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: outboxId } }),
+      ).resolves.toMatchObject({
+        attempts: 1,
+        publishedAt: null,
+        lastError: expect.stringContaining("rating-retry-integration-handler"),
+      });
+
+      await writeProductCatalogProjection(prisma, {
+        productId: product.id,
+        name: product.name,
+        description: product.description,
+        price: product.price,
+        stock: product.stock,
+        category: product.category,
+        images: product.images,
+        slug: product.slug,
+        isActive: product.isActive,
+        searchText: product.name,
+        sourceVersion: product.version,
+        createdAt: product.createdAt,
+      });
+
+      await sleep(1_100);
+      await relay.pollOnce();
+
+      await expect(
+        prisma.productCatalogProjection.findUnique({
+          where: { productId: product.id },
+        }),
+      ).resolves.toMatchObject({ avgRating: 4.5, reviewCount: 2 });
+      await expect(
+        prisma.outboxEvent.findUnique({ where: { id: outboxId } }),
+      ).resolves.toMatchObject({ publishedAt: expect.any(Date) });
+    } finally {
+      await prisma.outboxEvent.deleteMany({ where: { id: outboxId } });
+      if (productId) {
+        await prisma.productCatalogProjection.deleteMany({
+          where: { productId },
+        });
+        await prisma.product.deleteMany({ where: { id: productId } });
+      }
+      if (userIds.length > 0) {
+        await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+      }
+    }
   });
 });

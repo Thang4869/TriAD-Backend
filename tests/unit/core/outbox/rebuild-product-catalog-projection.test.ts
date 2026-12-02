@@ -24,12 +24,15 @@ describe("rebuildProductCatalogProjection", () => {
       .mockResolvedValueOnce([]);
 
     const create = vi.fn().mockResolvedValue(undefined);
-    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const updateMany = vi
+      .fn()
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
     const aggregate = vi.fn().mockResolvedValue({
       _avg: { rating: 4.5 },
       _count: { rating: 2 },
     });
-    const queryRaw = vi.fn().mockResolvedValue([]);
+    const queryRaw = vi.fn().mockResolvedValue([{ productId: "product-1" }]);
     const transaction = vi.fn();
 
     const db = {
@@ -76,7 +79,10 @@ describe("rebuildProductCatalogProjection edge cases", () => {
       .mockResolvedValueOnce([product])
       .mockResolvedValueOnce([]);
     const create = vi.fn().mockResolvedValue(undefined);
-    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    const updateMany = vi
+      .fn()
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
     const transaction = vi.fn();
     const db = {
       product: { findMany },
@@ -86,7 +92,9 @@ describe("rebuildProductCatalogProjection edge cases", () => {
           .fn()
           .mockResolvedValue({ _avg: { rating: null }, _count: { rating: 0 } }),
       },
-      $queryRaw: vi.fn().mockResolvedValue([]),
+      $queryRaw: vi
+        .fn()
+        .mockResolvedValue([{ productId: "product-no-reviews" }]),
       $transaction: transaction,
     };
     transaction.mockImplementation((callback) => callback(db));

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import crypto from "crypto";
 import prisma from "@core/database/prisma";
 import { PrismaCartRepository } from "@modules/cart/infrastructure/repositories/prisma-cart.repository";
 import { CartService } from "@modules/cart/cart.service";
@@ -141,5 +142,92 @@ describe("PrismaCartRepository (integration)", () => {
     });
     expect(items).toHaveLength(1);
     expect(items[0].quantity).toBe(2);
+  });
+});
+
+
+describe("Cart aggregate runtime integration", () => {
+  const repository = new PrismaCartRepository();
+  let userId: string;
+  let productId: string;
+
+  beforeEach(async () => {
+    const user = await prisma.user.create({
+      data: {
+        email: `cart-aggregate-${crypto.randomUUID()}@test.com`,
+        password: "h",
+        firstName: "Aggregate",
+        lastName: "Test",
+        isVerified: true,
+      },
+    });
+    userId = user.id;
+    const product = await prisma.product.create({
+      data: {
+        name: "Aggregate Cart Product",
+        description: "aggregate integration",
+        price: 125,
+        stock: 12,
+        category: "integration",
+        slug: `cart-aggregate-${crypto.randomUUID()}`,
+        images: [],
+      },
+    });
+    productId = product.id;
+  });
+
+  it("persists aggregate mutations and their domain events atomically", async () => {
+    const service = new CartService(repository);
+    await service.addItem(userId, productId, 2);
+    const cart = await prisma.cart.findUniqueOrThrow({ where: { userId } });
+
+    const added = await prisma.outboxEvent.findMany({
+      where: { aggregateId: cart.id, eventName: "CartItemAdded" },
+    });
+    expect(added).toHaveLength(1);
+    expect(added[0].payload).toMatchObject({
+      eventName: "CartItemAdded",
+      aggregateId: cart.id,
+      metadata: { userId, productId, quantity: 2 },
+    });
+
+    await service.updateItem(userId, productId, 4);
+    const changed = await prisma.outboxEvent.findMany({
+      where: { aggregateId: cart.id, eventName: "CartItemQuantityChanged" },
+    });
+    expect(changed).toHaveLength(1);
+    expect(changed[0].payload).toMatchObject({
+      metadata: { userId, productId, previousQuantity: 2, quantity: 4 },
+    });
+
+    await service.removeItem(userId, productId);
+    const removed = await prisma.outboxEvent.findMany({
+      where: { aggregateId: cart.id, eventName: "CartItemRemoved" },
+    });
+    expect(removed).toHaveLength(1);
+    expect(await prisma.cartItem.count({ where: { cartId: cart.id } })).toBe(0);
+  });
+
+  it("persists CartCleared only when the aggregate contains items", async () => {
+    const service = new CartService(repository);
+    await service.addItem(userId, productId, 1);
+    const cart = await prisma.cart.findUniqueOrThrow({ where: { userId } });
+
+    await expect(service.clearCart(userId)).resolves.toEqual({ count: 1 });
+    expect(await prisma.outboxEvent.count({
+      where: { aggregateId: cart.id, eventName: "CartCleared" },
+    })).toBe(1);
+    await expect(service.clearCart(userId)).resolves.toEqual({ count: 0 });
+    expect(await prisma.outboxEvent.count({
+      where: { aggregateId: cart.id, eventName: "CartCleared" },
+    })).toBe(1);
+  });
+
+  it("does not persist cart changes or events when stock validation fails", async () => {
+    const service = new CartService(repository);
+    await expect(service.addItem(userId, productId, 13)).rejects.toThrow("Not enough stock");
+    const cart = await prisma.cart.findUniqueOrThrow({ where: { userId } });
+    expect(await prisma.cartItem.count({ where: { cartId: cart.id } })).toBe(0);
+    expect(await prisma.outboxEvent.count({ where: { aggregateId: cart.id } })).toBe(0);
   });
 });

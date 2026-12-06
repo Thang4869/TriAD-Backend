@@ -2,7 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaCartRepository } from "@modules/cart/infrastructure/repositories/prisma-cart.repository";
 
 const mocks = vi.hoisted(() => ({
-  cart: { findUnique: vi.fn(), create: vi.fn() },
+  cart: {
+    findUnique: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
+    create: vi.fn(),
+    createMany: vi.fn(),
+  },
   product: { findUnique: vi.fn() },
   cartItem: {
     findUnique: vi.fn(),
@@ -74,7 +79,9 @@ describe("PrismaCartRepository", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.cart.findUnique.mockResolvedValue(null);
+    mocks.cart.findUniqueOrThrow.mockResolvedValue(cart);
     mocks.cart.create.mockResolvedValue(cart);
+    mocks.cart.createMany.mockResolvedValue({ count: 1 });
     mocks.product.findUnique.mockResolvedValue(null);
     mocks.cartItem.findUnique.mockResolvedValue(null);
     mocks.cartItem.create.mockResolvedValue(cartItem);
@@ -105,16 +112,20 @@ describe("PrismaCartRepository", () => {
     ).resolves.toBeNull();
   });
 
-  it("creates a cart with selected product summaries", async () => {
+  it("creates a cart idempotently and loads selected product summaries", async () => {
     await expect(
       new PrismaCartRepository().createCartWithItems("user-1"),
     ).resolves.toMatchObject({
       id: "cart-1",
       items: [{ product: { price: 125000 } }],
     });
-    expect(mocks.cart.create).toHaveBeenCalledWith(
+    expect(mocks.cart.createMany).toHaveBeenCalledWith({
+      data: [{ userId: "user-1" }],
+      skipDuplicates: true,
+    });
+    expect(mocks.cart.findUniqueOrThrow).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { userId: "user-1" },
+        where: { userId: "user-1" },
         include: expect.objectContaining({ items: expect.any(Object) }),
       }),
     );

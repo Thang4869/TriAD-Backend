@@ -9,8 +9,9 @@ import { refreshProductRatingProjection } from "@core/outbox/projection-rating";
 import prisma from "@core/database/prisma";
 
 const tracker = {
-  hasSucceeded: async () => false,
-  recordResult: async () => undefined,
+  claimExecution: async () => "CLAIMED" as const,
+  renewExecution: async () => true,
+  recordResult: async () => true,
 };
 
 function deferred<T = void>() {

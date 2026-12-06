@@ -1,4 +1,5 @@
 import { DomainEvent } from "../events/domain-event";
+import crypto from "crypto";
 
 type EventHandler<T extends DomainEvent = DomainEvent> = (
   event: T,
@@ -9,13 +10,27 @@ interface HandlerEntry {
   fn: EventHandler<DomainEvent>;
 }
 
+export type HandlerExecutionClaim = "CLAIMED" | "SUCCEEDED" | "BUSY";
+
 export interface HandlerExecutionTracker {
-  hasSucceeded(eventId: string, handlerName: string): Promise<boolean>;
+  claimExecution(
+    eventId: string,
+    handlerName: string,
+    owner: string,
+    leaseSeconds: number,
+  ): Promise<HandlerExecutionClaim>;
+  renewExecution(
+    eventId: string,
+    handlerName: string,
+    owner: string,
+    leaseSeconds: number,
+  ): Promise<boolean>;
   recordResult(
     eventId: string,
     handlerName: string,
+    owner: string,
     result: { success: true } | { success: false; error: string },
-  ): Promise<void>;
+  ): Promise<boolean>;
 }
 
 export interface PublishOptions {
@@ -28,10 +43,13 @@ export interface PublishResult {
   failedHandlers: string[];
 }
 
+const HANDLER_EXECUTION_LEASE_SECONDS = 60;
+
 export class EventBus {
   private readonly handlers: Map<string, HandlerEntry[]> = new Map();
 
   constructor() {}
+
   /**
    * @param handlerName Định danh ỔN ĐỊNH của handler (không đổi giữa các lần
    * deploy) — dùng làm khóa idempotency cùng với eventId. KHÔNG dùng
@@ -61,25 +79,73 @@ export class EventBus {
 
     const results = await Promise.allSettled(
       handlers.map(async ({ name, fn }) => {
+        let executionOwner: string | undefined;
+        let heartbeat: NodeJS.Timeout | undefined;
+        let ownershipLost = false;
+
         if (eventId && tracker) {
-          const alreadyDone = await tracker.hasSucceeded(eventId, name);
-          if (alreadyDone) return;
+          executionOwner = crypto.randomUUID();
+          const claimed = await tracker.claimExecution(
+            eventId,
+            name,
+            executionOwner,
+            HANDLER_EXECUTION_LEASE_SECONDS,
+          );
+          if (claimed === "SUCCEEDED") return;
+          if (claimed === "BUSY") {
+            throw new Error(
+              `Handler execution is already in progress: ${name}`,
+            );
+          }
+
+          heartbeat = setInterval(
+            () => {
+              void tracker
+                .renewExecution(
+                  eventId,
+                  name,
+                  executionOwner!,
+                  HANDLER_EXECUTION_LEASE_SECONDS,
+                )
+                .then((renewed) => {
+                  if (!renewed) ownershipLost = true;
+                })
+                .catch(() => {
+                  ownershipLost = true;
+                });
+            },
+            (HANDLER_EXECUTION_LEASE_SECONDS * 1000) / 3,
+          ).unref();
         }
 
         try {
           await fn(event);
+          if (ownershipLost) {
+            throw new Error(`Lost execution lease for handler ${name}`);
+          }
         } catch (error) {
-          if (eventId && tracker) {
-            await tracker.recordResult(eventId, name, {
+          if (heartbeat) clearInterval(heartbeat);
+          if (eventId && tracker && executionOwner && !ownershipLost) {
+            await tracker.recordResult(eventId, name, executionOwner, {
               success: false,
               error: error instanceof Error ? error.message : String(error),
             });
           }
           throw error;
+        } finally {
+          if (heartbeat) clearInterval(heartbeat);
         }
 
-        if (eventId && tracker) {
-          await tracker.recordResult(eventId, name, { success: true });
+        if (eventId && tracker && executionOwner) {
+          const recorded = await tracker.recordResult(
+            eventId,
+            name,
+            executionOwner,
+            { success: true },
+          );
+          if (!recorded) {
+            throw new Error(`Lost execution ownership for handler ${name}`);
+          }
         }
       }),
     );

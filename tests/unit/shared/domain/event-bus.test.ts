@@ -30,8 +30,9 @@ function createTracker(
   overrides: Partial<HandlerExecutionTracker> = {},
 ): HandlerExecutionTracker {
   return {
-    hasSucceeded: vi.fn().mockResolvedValue(false),
-    recordResult: vi.fn().mockResolvedValue(undefined),
+    claimExecution: vi.fn().mockResolvedValue("CLAIMED"),
+    renewExecution: vi.fn().mockResolvedValue(true),
+    recordResult: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
@@ -102,7 +103,7 @@ describe("EventBus", () => {
     bus.subscribe(eventName, "AlreadyDoneHandler", handler);
 
     const tracker = createTracker({
-      hasSucceeded: vi.fn().mockResolvedValue(true),
+      claimExecution: vi.fn().mockResolvedValue("SUCCEEDED"),
     });
 
     const result = await bus.publish(new TestEvent(eventName), {
@@ -110,9 +111,11 @@ describe("EventBus", () => {
       tracker,
     });
 
-    expect(tracker.hasSucceeded).toHaveBeenCalledWith(
+    expect(tracker.claimExecution).toHaveBeenCalledWith(
       "evt-1",
       "AlreadyDoneHandler",
+      expect.any(String),
+      60,
     );
     expect(handler).not.toHaveBeenCalled();
     expect(tracker.recordResult).not.toHaveBeenCalled();
@@ -129,9 +132,12 @@ describe("EventBus", () => {
       tracker,
     });
 
-    expect(tracker.recordResult).toHaveBeenCalledWith("evt-2", "OkHandler", {
-      success: true,
-    });
+    expect(tracker.recordResult).toHaveBeenCalledWith(
+      "evt-2",
+      "OkHandler",
+      expect.any(String),
+      { success: true },
+    );
   });
 
   it("có tracker: ghi nhận FAILED kèm message khi handler ném lỗi", async () => {
@@ -148,10 +154,12 @@ describe("EventBus", () => {
       tracker,
     });
 
-    expect(tracker.recordResult).toHaveBeenCalledWith("evt-3", "BadHandler", {
-      success: false,
-      error: "db down",
-    });
+    expect(tracker.recordResult).toHaveBeenCalledWith(
+      "evt-3",
+      "BadHandler",
+      expect.any(String),
+      { success: false, error: "db down" },
+    );
     expect(result.failedHandlers).toEqual(["BadHandler"]);
   });
 
@@ -170,6 +178,7 @@ describe("EventBus", () => {
     expect(tracker.recordResult).toHaveBeenCalledWith(
       "evt-4",
       "StringThrower",
+      expect.any(String),
       { success: false, error: "chuỗi lỗi" },
     );
   });
@@ -183,79 +192,34 @@ describe("EventBus", () => {
     await bus.publish(new TestEvent(eventName), { tracker });
 
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(tracker.hasSucceeded).not.toHaveBeenCalled();
+    expect(tracker.claimExecution).not.toHaveBeenCalled();
     expect(tracker.recordResult).not.toHaveBeenCalled();
   });
 
-  it.each(["hasSucceeded", "recordSuccess", "recordFailure"] as const)(
-    "trả thất bại khi tracker lỗi tại %s, vẫn chạy handler khác",
-    async (failurePoint) => {
-      const eventName = uniqueEventName("TrackerFailure");
-      const trackerError = new Error("tracker unavailable");
-      const handlerError = new Error("handler failed");
+  it("tracker claim failure marks only that handler as failed", async () => {
+    const eventName = uniqueEventName("TrackerFailure");
+    const trackerError = new Error("tracker unavailable");
+    const failingHandler = vi.fn();
+    const healthyHandler = vi.fn();
+    const claimExecution = vi.fn(async (_eventId, handlerName) => {
+      if (handlerName === "FailingHandler") throw trackerError;
+      return "CLAIMED" as const;
+    });
+    const tracker = createTracker({ claimExecution });
 
-      const failingHandler = vi.fn().mockResolvedValue(undefined);
-      const healthyHandler = vi.fn().mockResolvedValue(undefined);
+    bus.subscribe(eventName, "FailingHandler", failingHandler);
+    bus.subscribe(eventName, "HealthyHandler", healthyHandler);
 
-      if (failurePoint === "recordFailure") {
-        failingHandler.mockRejectedValue(handlerError);
-      }
+    const result = await bus.publish(new TestEvent(eventName), {
+      eventId: "evt-tracker-failure",
+      tracker,
+    });
 
-      const hasSucceeded = vi.fn(
-        async (_eventId: string, handlerName: string) => {
-          if (
-            handlerName === "FailingHandler" &&
-            failurePoint === "hasSucceeded"
-          ) {
-            throw trackerError;
-          }
-          return false;
-        },
-      );
-
-      const recordResult = vi.fn<HandlerExecutionTracker["recordResult"]>(
-        async (_eventId, handlerName) => {
-          if (handlerName === "FailingHandler") {
-            throw trackerError;
-          }
-        },
-      );
-
-      const tracker = createTracker({ hasSucceeded, recordResult });
-
-      bus.subscribe(eventName, "FailingHandler", failingHandler);
-      bus.subscribe(eventName, "HealthyHandler", healthyHandler);
-
-      const result = await bus.publish(new TestEvent(eventName), {
-        eventId: "evt-tracker-failure",
-        tracker,
-      });
-
-      expect(result).toEqual({
-        success: false,
-        failedHandlers: ["FailingHandler"],
-      });
-      expect(healthyHandler).toHaveBeenCalledTimes(1);
-      expect(recordResult).toHaveBeenCalledWith(
-        "evt-tracker-failure",
-        "HealthyHandler",
-        { success: true },
-      );
-
-      if (failurePoint === "hasSucceeded") {
-        expect(failingHandler).not.toHaveBeenCalled();
-        expect(recordResult).toHaveBeenCalledTimes(1);
-      } else {
-        expect(failingHandler).toHaveBeenCalledTimes(1);
-        expect(recordResult).toHaveBeenCalledTimes(2);
-        expect(recordResult).toHaveBeenCalledWith(
-          "evt-tracker-failure",
-          "FailingHandler",
-          failurePoint === "recordSuccess"
-            ? { success: true }
-            : { success: false, error: handlerError.message },
-        );
-      }
-    },
-  );
+    expect(result).toEqual({
+      success: false,
+      failedHandlers: ["FailingHandler"],
+    });
+    expect(failingHandler).not.toHaveBeenCalled();
+    expect(healthyHandler).toHaveBeenCalledTimes(1);
+  });
 });

@@ -241,12 +241,14 @@ model OutboxEvent {
 }
 
 model OutboxHandlerLog {
-  id            String   @id @default(dbgenerated("gen_random_uuid()::text"))
-  outboxEventId String
-  handlerName   String
-  status        String
-  error         String?
-  attemptedAt   DateTime @default(now())
+  id                  String    @id @default(dbgenerated("gen_random_uuid()::text"))
+  outboxEventId       String
+  handlerName         String
+  status              String
+  error               String?
+  attemptedAt         DateTime  @default(now())
+  executionOwner      String?
+  executionLeaseUntil DateTime?
 
   outboxEvent OutboxEvent @relation(fields: [outboxEventId], references: [id], onDelete: Cascade)
 

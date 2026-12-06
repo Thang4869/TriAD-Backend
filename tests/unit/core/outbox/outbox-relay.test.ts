@@ -52,8 +52,9 @@ function createStore(): OutboxRelayStore {
 
 function createHandlerTracker(): HandlerExecutionTracker {
   return {
-    hasSucceeded: vi.fn().mockResolvedValue(false),
-    recordResult: vi.fn().mockResolvedValue(undefined),
+    claimExecution: vi.fn().mockResolvedValue("CLAIMED"),
+    renewExecution: vi.fn().mockResolvedValue(true),
+    recordResult: vi.fn().mockResolvedValue(true),
   };
 }
 
@@ -370,11 +371,13 @@ describe("OutboxRelay.pollOnce", () => {
     vi.mocked(store.claimBatch).mockResolvedValue([ROW] as never);
     const succeeded = new Set<string>();
     const tracker: HandlerExecutionTracker = {
-      hasSucceeded: vi.fn(async (_eventId, handlerName) =>
-        succeeded.has(handlerName),
-      ),
-      recordResult: vi.fn(async (_eventId, handlerName, result) => {
+      claimExecution: vi.fn(async (_eventId, handlerName) => {
+        return succeeded.has(handlerName) ? "SUCCEEDED" : "CLAIMED";
+      }),
+      renewExecution: vi.fn().mockResolvedValue(true),
+      recordResult: vi.fn(async (_eventId, handlerName, _owner, result) => {
         if (result.success) succeeded.add(handlerName);
+        return true;
       }),
     };
     let handlerBCalls = 0;

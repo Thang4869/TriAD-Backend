@@ -4,16 +4,30 @@ Notable user-visible and engineering changes are recorded here. The project uses
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
 ### Added
 
-- Evidence-based P0–P9 [remaining work checklist](docs/TriAD-Backend-Improvement-Checklist.md) and documentation of domain invariants.
-- Static OpenAPI export with a localhost-only server URL and reviewer evidence guide.
-- Regression tests for invalid Product, Cart, and Order quantities; malformed persisted JSON state; and idempotency cache records.
+- Initial versioned release of the TriAD e-commerce backend API, covering product catalog, cart, order management and transactional COD checkout.
+- JWT-based authentication with refresh-token handling, optional TOTP protection and administrative audit logging.
+- Transactional Outbox and BullMQ background processing, plus CQRS read-model projections and rebuild tooling.
+- Static OpenAPI contract and a reproducible local reviewer workflow.
+- CI verification for unit/integration and contract tests, architecture checks, dependency auditing, production-image smoke, full-stack E2E, mutation testing and database recovery.
 
 ### Changed
 
-- Product stock, Cart item, and Order item invariants reject fractional, non-finite, non-positive, and unsafe quantities; cart quantity-change events now carry previous/current quantities instead of a negative add delta.
-- Persistence and cache JSON boundaries validate runtime values with Zod before Prisma or idempotency replay.
+- Product stock, Cart item and Order item invariants reject fractional, non-finite, non-positive and unsafe quantities; cart quantity-change events carry previous/current quantities.
+- Persistence and cache JSON boundaries validate runtime values with Zod before Prisma writes or idempotency replay.
+
+### Documentation
+
+- Published reproducible portfolio and engineering evidence, including staging boundaries, CI artifacts, mutation/recovery results and local-only load-test limitations (#322).
+- Completed release hygiene and repository metadata review (#321).
+
+### Known limitations
+
+- COD is the implemented production checkout path; no real payment/refund provider or prepared Saga orchestration is wired into production checkout.
+- Public staging evidence is limited to read-only health/catalog checks. Full login/cart/checkout E2E runs in isolated CI; checkout load measurements are local and are not production capacity or SLO claims.
 
 ## Release procedure
 
@@ -25,4 +39,4 @@ Follow the non-mutating [release dry-run](docs/RELEASING.md) before any tag is c
 4. Create a version tag only after review and deploy checks. Never publish or imply `v1.0.0` solely to satisfy a checklist.
 5. Record the release date, signed-off SHA and GitHub Release link in this changelog.
 
-**Status:** No historical release versions are asserted until verified against actual Git tags.
+**Status:** Release notes are prepared for review; no tag or GitHub Release exists yet.

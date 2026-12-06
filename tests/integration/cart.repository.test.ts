@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import crypto from "crypto";
 import prisma from "@core/database/prisma";
 import { PrismaCartRepository } from "@modules/cart/infrastructure/repositories/prisma-cart.repository";
 import { CartService } from "@modules/cart/cart.service";

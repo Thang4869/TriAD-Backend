@@ -1,6 +1,6 @@
 import prisma from "@core/database/prisma";
-import { Cart as PrismaCart, CartItem as PrismaCartItem } from "@prisma/client";
-
+import { Prisma, Cart as PrismaCart, CartItem as PrismaCartItem } from "@prisma/client";
+import { Cart } from "../../domain/cart.entity";
 import type {
   AddCartItemResult,
   ICartRepository,
@@ -11,43 +11,30 @@ import type {
   ProductStockInfo,
 } from "../../application/ports/cart-models";
 import { toSafeMoneyNumber } from "@shared/infrastructure/money-number";
+import { persistDomainEvents } from "@core/outbox/persist-domain-events";
 
-// ---------- Prisma implementation ----------
+type PersistedCart = Prisma.CartGetPayload<{
+  include: { items: { include: { product: true } } };
+}>;
 
 export class PrismaCartRepository implements ICartRepository {
   private static readonly PRODUCT_SUMMARY_SELECT = {
-    id: true,
-    name: true,
-    price: true,
-    images: true,
-    stock: true,
-    slug: true,
+    id: true, name: true, price: true, images: true, stock: true, slug: true,
   } as const;
 
   async findCartWithItems(userId: string): Promise<CartWithItems | null> {
     const cart = await prisma.cart.findUnique({
       where: { userId },
-      include: {
-        items: {
-          include: {
-            product: { select: PrismaCartRepository.PRODUCT_SUMMARY_SELECT },
-          },
-        },
-      },
+      include: { items: { include: { product: { select: PrismaCartRepository.PRODUCT_SUMMARY_SELECT } } } },
     });
     return cart ? mapCartWithItems(cart) : null;
   }
 
   async createCartWithItems(userId: string): Promise<CartWithItems> {
-    const cart = await prisma.cart.create({
-      data: { userId },
-      include: {
-        items: {
-          include: {
-            product: { select: PrismaCartRepository.PRODUCT_SUMMARY_SELECT },
-          },
-        },
-      },
+    await prisma.cart.createMany({ data: [{ userId }], skipDuplicates: true });
+    const cart = await prisma.cart.findUniqueOrThrow({
+      where: { userId },
+      include: { items: { include: { product: { select: PrismaCartRepository.PRODUCT_SUMMARY_SELECT } } } },
     });
     return mapCartWithItems(cart);
   }
@@ -60,99 +47,118 @@ export class PrismaCartRepository implements ICartRepository {
     return prisma.cart.create({ data: { userId } });
   }
 
-  async findProductStockInfo(
-    productId: string,
-  ): Promise<ProductStockInfo | null> {
+  async findProductStockInfo(productId: string): Promise<ProductStockInfo | null> {
     return prisma.product.findUnique({
       where: { id: productId },
       select: { id: true, stock: true, name: true },
     });
   }
 
-  async addItemAtomically(
-    userId: string,
-    productId: string,
-    quantity: number,
-  ): Promise<AddCartItemResult> {
-    return prisma.$transaction(
-      async (tx) => {
-        await tx.cart.createMany({ data: [{ userId }], skipDuplicates: true });
-        const cart = await tx.cart.findUniqueOrThrow({
-          where: { userId },
-          select: { id: true },
-        });
-
-        // Match checkout's lock order: cart row, cart items, then product rows.
-        await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM carts WHERE id = ${cart.id} FOR UPDATE
+  async addItemAtomically(userId: string, productId: string, quantity: number): Promise<AddCartItemResult> {
+    return prisma.$transaction(async (tx) => {
+      const persisted = await this.lockAndLoadCart(tx, userId);
+      const [product] = await tx.$queryRaw<Array<{ id: string; name: string; price: Parameters<typeof toSafeMoneyNumber>[0]; stock: number }>>`
+        SELECT id, name, price, stock FROM products WHERE id = ${productId} FOR UPDATE
       `;
+      if (!product) return { status: "product_not_found" as const };
 
-        const [product] = await tx.$queryRaw<
-          Array<{ id: string; stock: number }>
-        >`
-        SELECT id, stock FROM products WHERE id = ${productId} FOR UPDATE
-      `;
-        if (!product) return { status: "product_not_found" as const };
+      const aggregate = this.hydrate(persisted);
+      const current = aggregate.items.find((item) => item.productId === productId)?.quantity ?? 0;
+      const nextQuantity = current + quantity;
+      if (!Number.isSafeInteger(nextQuantity)) return { status: "quantity_overflow" as const };
+      if (nextQuantity > product.stock) {
+        return { status: "insufficient_stock" as const, available: product.stock };
+      }
 
-        const existing = await tx.cartItem.findUnique({
-          where: { cartId_productId: { cartId: cart.id, productId } },
-        });
-        const nextQuantity = (existing?.quantity ?? 0) + quantity;
-        if (!Number.isSafeInteger(nextQuantity)) {
-          return { status: "quantity_overflow" as const };
-        }
-        if (nextQuantity > product.stock) {
-          return {
-            status: "insufficient_stock" as const,
-            available: product.stock,
-          };
-        }
-
-        const item = existing
-          ? await tx.cartItem.update({
-              where: { id: existing.id },
-              data: { quantity: nextQuantity },
-              include: { product: true },
-            })
-          : await tx.cartItem.create({
-              data: { cartId: cart.id, productId, quantity },
-              include: { product: true },
-            });
-        return { status: "added" as const, item: mapCartItemWithProduct(item) };
-      },
-      { isolationLevel: "ReadCommitted", timeout: 10_000 },
-    );
-  }
-  async findCartItem(
-    cartId: string,
-    productId: string,
-  ): Promise<PrismaCartItem | null> {
-    return prisma.cartItem.findUnique({
-      where: { cartId_productId: { cartId, productId } },
-    });
+      aggregate.addItem(productId, product.name, toSafeMoneyNumber(product.price), quantity);
+      const existing = persisted.items.find((item) => item.productId === productId);
+      const saved = existing
+        ? await tx.cartItem.update({
+            where: { id: existing.id },
+            data: { quantity: nextQuantity },
+            include: { product: true },
+          })
+        : await tx.cartItem.create({
+            data: { cartId: persisted.id, productId, quantity },
+            include: { product: true },
+          });
+      await persistDomainEvents(tx, [aggregate]);
+      return { status: "added" as const, item: mapCartItemWithProduct(saved) };
+    }, { isolationLevel: "ReadCommitted", timeout: 10_000 });
   }
 
-  async createCartItem(
-    cartId: string,
-    productId: string,
-    quantity: number,
-  ): Promise<CartItemWithProduct> {
-    const item = await prisma.cartItem.create({
-      data: { cartId, productId, quantity },
-      include: { product: true },
-    });
+  async updateItemWithAggregate(userId: string, productId: string, quantity: number): Promise<CartItemWithProduct | null> {
+    return prisma.$transaction(async (tx) => {
+      const persisted = await this.lockAndLoadCart(tx, userId, false);
+      if (!persisted) throw new Error("CART_NOT_FOUND");
+      const aggregate = this.hydrate(persisted);
+      const current = persisted.items.find((item) => item.productId === productId);
+      if (!current) throw new Error("ITEM_NOT_FOUND");
+
+      if (quantity > 0) {
+        const [product] = await tx.$queryRaw<Array<{ stock: number }>>`
+          SELECT stock FROM products WHERE id = ${productId} FOR UPDATE
+        `;
+        if (!product || product.stock < quantity) {
+          throw new Error(`INSUFFICIENT_STOCK:Not enough stock. Available: ${product?.stock ?? 0}`);
+        }
+      }
+
+      aggregate.updateItemQuantity(productId, quantity);
+      if (quantity === 0) {
+        await tx.cartItem.delete({ where: { id: current.id } });
+        await persistDomainEvents(tx, [aggregate]);
+        return null;
+      }
+      const saved = await tx.cartItem.update({
+        where: { id: current.id },
+        data: { quantity },
+        include: { product: true },
+      });
+      await persistDomainEvents(tx, [aggregate]);
+      return mapCartItemWithProduct(saved);
+    }, { isolationLevel: "ReadCommitted", timeout: 10_000 });
+  }
+
+  async removeItemWithAggregate(userId: string, productId: string): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+      const persisted = await this.lockAndLoadCart(tx, userId, false);
+      if (!persisted) throw new Error("CART_NOT_FOUND");
+      const item = persisted.items.find((candidate) => candidate.productId === productId);
+      if (!item) throw new Error("ITEM_NOT_FOUND");
+      const aggregate = this.hydrate(persisted);
+      aggregate.removeItem(productId);
+      await tx.cartItem.delete({ where: { id: item.id } });
+      await persistDomainEvents(tx, [aggregate]);
+    }, { isolationLevel: "ReadCommitted", timeout: 10_000 });
+  }
+
+  async clearCartWithAggregate(userId: string): Promise<number> {
+    return prisma.$transaction(async (tx) => {
+      const persisted = await this.lockAndLoadCart(tx, userId, false);
+      if (!persisted) throw new Error("CART_NOT_FOUND");
+      const aggregate = this.hydrate(persisted);
+      const count = persisted.items.length;
+      aggregate.clear();
+      if (count > 0) {
+        await tx.cartItem.deleteMany({ where: { cartId: persisted.id } });
+        await persistDomainEvents(tx, [aggregate]);
+      }
+      return count;
+    }, { isolationLevel: "ReadCommitted", timeout: 10_000 });
+  }
+
+  async findCartItem(cartId: string, productId: string): Promise<PrismaCartItem | null> {
+    return prisma.cartItem.findUnique({ where: { cartId_productId: { cartId, productId } } });
+  }
+
+  async createCartItem(cartId: string, productId: string, quantity: number): Promise<CartItemWithProduct> {
+    const item = await prisma.cartItem.create({ data: { cartId, productId, quantity }, include: { product: true } });
     return mapCartItemWithProduct(item);
   }
 
-  async updateCartItemQuantity(
-    itemId: string,
-    quantity: number,
-  ): Promise<CartItemWithProduct> {
-    const item = await prisma.cartItem.update({
-      where: { id: itemId },
-      data: { quantity },
-      include: { product: true },
-    });
+  async updateCartItemQuantity(itemId: string, quantity: number): Promise<CartItemWithProduct> {
+    const item = await prisma.cartItem.update({ where: { id: itemId }, data: { quantity }, include: { product: true } });
     return mapCartItemWithProduct(item);
   }
 
@@ -164,69 +170,64 @@ export class PrismaCartRepository implements ICartRepository {
     const result = await prisma.cartItem.deleteMany({ where: { cartId } });
     return result.count;
   }
+
+  private async lockAndLoadCart(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    createIfMissing = true,
+  ): Promise<PersistedCart | null> {
+    if (createIfMissing) {
+      await tx.cart.createMany({ data: [{ userId }], skipDuplicates: true });
+    }
+    const existing = await tx.cart.findUnique({ where: { userId }, select: { id: true } });
+    if (!existing) return null;
+    await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM carts WHERE id = ${existing.id} FOR UPDATE`;
+    return tx.cart.findUniqueOrThrow({
+      where: { id: existing.id },
+      include: { items: { include: { product: true } } },
+    });
+  }
+
+  private hydrate(persisted: PersistedCart): Cart {
+    return Cart.hydrate({
+      id: persisted.id,
+      userId: persisted.userId,
+      items: persisted.items.map((item) => ({
+        productId: item.productId,
+        productName: item.product.name,
+        price: toSafeMoneyNumber(item.product.price),
+        quantity: item.quantity,
+      })),
+    });
+  }
 }
 
 function mapCartWithItems(cart: {
-  id: string;
-  userId: string;
-  createdAt: Date;
-  updatedAt: Date;
+  id: string; userId: string; createdAt: Date; updatedAt: Date;
   items: Array<{
-    id: string;
-    cartId: string;
-    productId: string;
-    quantity: number;
-    createdAt: Date;
-    updatedAt: Date;
-    product: {
-      id: string;
-      name: string;
-      price: Parameters<typeof toSafeMoneyNumber>[0];
-      images: string[];
-      stock: number;
-      slug: string;
-    };
+    id: string; cartId: string; productId: string; quantity: number; createdAt: Date; updatedAt: Date;
+    product: { id: string; name: string; price: Parameters<typeof toSafeMoneyNumber>[0]; images: string[]; stock: number; slug: string };
   }>;
 }): CartWithItems {
   return {
     ...cart,
     items: cart.items.map((item) => ({
       ...item,
-      product: {
-        ...item.product,
-        price: toSafeMoneyNumber(item.product.price),
-      },
+      product: { ...item.product, price: toSafeMoneyNumber(item.product.price) },
     })),
   };
 }
 
 function mapCartItemWithProduct(item: {
-  id: string;
-  cartId: string;
-  productId: string;
-  quantity: number;
-  createdAt: Date;
-  updatedAt: Date;
+  id: string; cartId: string; productId: string; quantity: number; createdAt: Date; updatedAt: Date;
   product: {
-    id: string;
-    name: string;
-    description: string | null;
-    price: Parameters<typeof toSafeMoneyNumber>[0];
-    stock: number;
-    version: number;
-    category: string;
-    images: string[];
-    slug: string;
-    isActive: boolean;
-    createdAt: Date;
-    updatedAt: Date;
+    id: string; name: string; description: string | null; price: Parameters<typeof toSafeMoneyNumber>[0];
+    stock: number; version: number; category: string; images: string[]; slug: string; isActive: boolean;
+    createdAt: Date; updatedAt: Date;
   };
 }): CartItemWithProduct {
   return {
     ...item,
-    product: {
-      ...item.product,
-      price: toSafeMoneyNumber(item.product.price),
-    },
+    product: { ...item.product, price: toSafeMoneyNumber(item.product.price) },
   };
 }

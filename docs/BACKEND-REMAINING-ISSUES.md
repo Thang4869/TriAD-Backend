@@ -1,117 +1,113 @@
-﻿# TriAD Backend â€” Remaining Issues & Audit Findings
+# TriAD Backend — Remaining Issues & Audit Findings
 
-**Audit date:** 2026-11-30
-**Repository:** `Thang4869/TriAD-Backend`
-**Local branch at audit:** `commit-30112026`
-**Base HEAD:** `db237dcfdf5b575926c49b756c634a02c4970634`
-**Release state:** NOT RELEASED. No tag, GitHub Release, or package publication was created.
+**Audit date:** 2026-12-06  
+**Repository:** `Thang4869/TriAD-Backend`  
+**Baseline:** current default branch `main`; changes from the 2026-11-30 audit are reconciled against merged source and release evidence.  
+**Release state:** **v1.0.0 published** — https://github.com/Thang4869/TriAD-Backend/releases/tag/v1.0.0.
 
-This is an evidence-based work queue, not a claim that the application is production-ready. Findings are classified by impact and separated into fixed-in-working-tree, open implementation gaps, and environment-blocked verification.
+This is an evidence-based queue, not a production-readiness certification. “Fixed” means the change is present in the reviewed main-branch source; hosted behavior still requires the stated acceptance evidence.
 
-## P1 â€” Authentication / session integrity
+## P1 — Authentication and identity
 
-### AUTH-01 â€” OAuth callbacks bypassed configured 2FA
+### AUTH-01 — OAuth callbacks bypassed configured 2FA
 
-- **Status:** Fixed in the current working tree; not committed or deployed.
-- **Affected file:** `src/modules/auth/strategies/oauth2.strategy.ts`
-- **Root cause:** Both Google and Facebook strategies called `generateTokens()` directly after resolving the OAuth identity. They did not check `user.is2FAEnabled`, unlike password login.
-- **Change:** Both strategies now fail closed with `AuthenticationError` for 2FA-enabled accounts. They do not issue access or refresh tokens.
-- **Regression tests:** `tests/unit/modules/auth/oauth2.strategy-registration.test.ts` covers both providers and verifies that token issuance is not called.
+- **Status:** Fixed in main.
+- **File:** `src/modules/auth/strategies/oauth2.strategy.ts`
+- **Change:** Google and Facebook callback strategies check `user.is2FAEnabled` and fail closed rather than issuing access/refresh tokens.
+- **Regression tests:** `tests/unit/modules/auth/oauth2.strategy-registration.test.ts`.
+- **Remaining:** This guard is not a complete OAuth + TOTP UX. The frontend OAuth initiation/callback/recovery and OAuth-specific second-factor challenge are not complete. Keep public OAuth disabled until end-to-end flow acceptance.
 
-**Remaining:** This is a security guard, not a complete OAuth+TOTP UX. Frontend OAuth initiation, callback recovery, and a supported second-factor challenge flow remain unimplemented. Do not enable public OAuth until the full flow is designed and tested.
+### AUTH-02 — Email-verification links could bypass 2FA
 
-### AUTH-02 â€” Stale email-verification links could bypass 2FA
+- **Status:** Fixed in main.
+- **Files:** `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.controller.ts` and corresponding auth unit tests.
+- **Change:** Already-verified and newly-verified accounts with 2FA enabled receive a one-use pre-auth challenge; authentication cookies are not issued before TOTP.
+- **Remaining:** Define and test a per-user invalidation policy for older outstanding verification links after resend or successful verification. Current one-use/expiry behavior does not provide a per-user revocation index.
 
-- **Status:** Fixed in the current working tree; not committed or deployed.
-- **Affected files:**
-  - `src/modules/auth/auth.service.ts`
-  - `src/modules/auth/auth.controller.ts`
-  - `tests/unit/modules/auth/auth.service.test.ts`
-  - `tests/unit/modules/auth/auth.controller.test.ts`
-- **Root cause:** The already-verified branch of `verifyEmail()` issued full access/refresh tokens even if the user had since enabled 2FA. Multiple outstanding verification links can exist after resending.
-- **Change:** Already-verified and newly-verified users with 2FA enabled now receive a one-use pre-auth challenge; the controller does not set authentication cookies before TOTP.
-- **Regression tests:** Cover both service branches and controller response/cookie behavior.
+### OAUTH-03 — Facebook email trust blocks onboarding
 
-**Remaining:** Verification-token lifecycle still needs a deliberate policy for invalidating older outstanding links after resend/first successful verification. Current links are individually one-use and expire after 15 minutes; there is no per-user revocation index.
+- **Status:** Open by design; security decision required.
+- **Files:** `src/modules/auth/strategies/oauth2.strategy.ts`, `src/modules/auth/infrastructure/repositories/prisma-auth.repository.ts`.
+- **Evidence:** `mapFacebookProfile()` sets `emailVerified: false`; repository/auth resolution rejects unverified identities.
+- **Impact:** Facebook sign-in/linking is not usable through this strategy.
+- **Next:** Verify exact ownership evidence available from Meta or require separate email/account-link verification. Do not weaken trust checks. Keep Facebook OAuth disabled until implemented and tested.
 
-## P2 â€” Domain model and feature completeness
+## P2 — Domain model and payment capability
 
-### DOMAIN-01 â€” Cart aggregate is not part of the runtime path
+### DOMAIN-01 — Cart aggregate is not the runtime source of truth
 
 - **Status:** Open.
-- **Evidence:** No runtime construction of `Cart.create()`, `Cart.hydrate()`, or `new Cart()` exists outside `src/modules/cart/domain/cart.entity.ts`. The active CartService/repository path performs persistence directly.
-- **Impact:** Cart domain events and aggregate invariants are not the runtime source of truth. Unit tests for the aggregate alone do not prove API mutations publish/persist those events.
-- **Next:** Decide whether to wire the aggregate through the cart application service and outbox, or remove/de-scope unused aggregate/event claims. Add HTTP/service integration tests that prove the selected behavior.
+- **Evidence:** `src/modules/cart/domain/cart.entity.ts` contains the aggregate and domain events, but the active cart application/repository path has not been shown to construct/hydrate and persist through the aggregate.
+- **Impact:** Aggregate unit tests do not prove API cart mutations enforce aggregate invariants or publish/persist domain events.
+- **Next:** Inspect the actual cart application service/repository path, then either integrate aggregate + outbox with service/API integration tests or explicitly de-scope the unused aggregate/event claims.
 
-### DOMAIN-02 â€” Mutable CartItem references escaped the aggregate
+### DOMAIN-02 — Mutable CartItem references escaped the aggregate
 
-- **Status:** Fixed in the current working tree; not committed or deployed.
-- **Affected files:**
-  - `src/modules/cart/domain/cart.entity.ts`
-  - `tests/unit/modules/cart/cart.entity.test.ts`
-- **Root cause:** `Cart.items` returned internal mutable child entities. Callers could mutate quantity or invoke child methods without going through aggregate methods or raising aggregate events.
-- **Change:** The getter now returns defensive child copies.
-- **Regression test:** Mutates a returned child and confirms aggregate quantity, total, item count, and pending events remain unchanged.
+- **Status:** Fixed in main.
+- **Files:** `src/modules/cart/domain/cart.entity.ts`, `tests/unit/modules/cart/cart.entity.test.ts`.
+- **Change:** `Cart.items` returns defensive child copies; tests verify mutation of a returned item cannot mutate aggregate state or its pending events.
 
-### OAUTH-03 â€” Facebook email trust is intentionally unresolved, but currently blocks normal onboarding
+### CHECKOUT-04 — Saga and external payment are not runtime capabilities
+
+- **Status:** Open / not in current runtime scope.
+- **Evidence:** Current checkout is transaction-based COD. No PayPal payment adapter is present; Saga abstractions/tests must not be represented as a live payment workflow.
+- **Next, if external payment is approved:** Implement provider create/capture/refund, signed webhook verification, idempotent order/payment reconciliation, durable saga recovery, retry/compensation operator controls, and real end-to-end acceptance.
+
+## P2 — Release and portfolio acceptance
+
+### RELEASE-05 — v1.0.0 release gate
+
+- **Status:** Completed; no longer an open blocker.
+- **Evidence:** GitHub Release v1.0.0 is published at https://github.com/Thang4869/TriAD-Backend/releases/tag/v1.0.0. The previous 2026-11-30 audit text stating “NOT RELEASED” and dry-run exit 2 describes the historical state only.
+- **Follow-up:** Future releases must continue to use reviewed tags, versioned changelog notes, green required CI for the exact SHA and maintainer approval. See RELEASING.md.
+
+### PORTFOLIO-06 — Hosted demo evidence is not a full hosted journey
+
+- **Status:** Partially complete; hosted credentialed acceptance remains open.
+- **Evidence:** PR #322 updated portfolio/evidence documentation. Static/read-only smoke and isolated CI E2E are distinct from a credentialed login → cart → checkout journey against hosted staging.
+- **Next:** Run the hosted journey with a safe seeded test account; attach exact commit SHA, environment, workflow/run URL and sanitized artifacts. Do not expose credentials or real user data.
+
+## P2/P3 — Quality and operational verification
+
+### QUALITY-07 — Repository-wide formatting gate
+
+- **Status:** Needs re-verification on current main.
+- **Historical evidence:** The 2026-11-30 audit reported 17 files failing `npm run format:check`. That historical result must not be presented as a current measurement.
+- **Next:** Run `npm run format:check` on current main. If it fails, list the exact current files and address formatting in a separate reviewable change.
+
+### SECURITY-08 — Dependency audit
+
+- **Status:** Not certified clean; current findings require review.
+- **Historical evidence:** The 2026-11-30 audit could not reach npm advisory service (ECONNRESET), so vulnerability status was unknown at that time. A later production audit workflow reported one critical finding; inspect the exact current report/run and dependency path before deciding remediation.
+- **Next:** Re-run production and full dependency audits from a network that can reach the registry; save JSON/SARIF or workflow artifacts, identify direct/transitive dependency and fixed version, update lockfile, then rerun audit and CI. Do not call an unavailable audit “PASS”.
+
+### OPS-09 — Backup continuity and recovery objectives
+
+- **Status:** Backup/restore demo acceptance completed; production continuity not established.
+- **Evidence/limits:** A successful encrypted backup and disposable restore do not prove continuous scheduled execution, Redis queue persistence, Neon PITR entitlement, or guaranteed production RTO/RPO.
+- **Next:** Record daily backup receipts and multiple consecutive restore drills; document actual provider retention/restore limits and measured RPO/RTO. Keep any unsupported production guarantee explicitly out of claims.
+
+### OBS-10 — Observability SLO and alert operations
+
+- **Status:** Partial.
+- **Evidence:** Hosted OTLP trace ingestion and Grafana visibility were accepted under Issue #141.
+- **Next:** Add actionable service dashboards, alert rules, runbook links, trace/log correlation and measured SLO/burn-rate for critical flows. Trace visibility alone is not operational alert coverage.
+
+### DOC-11 — Interview and architecture evidence
 
 - **Status:** Open.
-- **Affected files:**
-  - `src/modules/auth/strategies/oauth2.strategy.ts`
-  - `src/modules/auth/infrastructure/repositories/prisma-auth.repository.ts`
-- **Evidence:** `mapFacebookProfile()` always sets `emailVerified: false`; repository identity resolution rejects unverified providers from linking existing users and creates new identities as unverified. AuthService then rejects unverified identities.
-- **Impact:** New Facebook sign-in and linking an existing account are not usable through this strategy. Do not weaken the trust check to make the feature appear functional.
-- **Next:** Confirm the exact Meta API evidence available for verified email ownership, or require an explicit separate account-link verification flow. Keep Facebook OAuth disabled until then.
+- **Next:** Create an interview Q&A / architecture decision guide tied to real code, tests, ADRs and workflow evidence. Clearly separate implemented runtime capabilities from interfaces, prototypes and future scope.
 
-### CHECKOUT-04 â€” Saga and payment provider are not production runtime capabilities
+## Verification record and interpretation
 
-- **Status:** Open / explicitly out of runtime scope.
-- **Evidence:** `CheckoutSaga` is not instantiated by runtime source. No PayPal/payment adapter exists. The active checkout path is transaction-based COD.
-- **Impact:** Saga/payment interfaces and unit tests must not be described as an implemented end-to-end payment workflow.
-- **Next:** Before enabling external payment, implement provider create/capture/refund, signed webhook verification, idempotent reconciliation, durable saga recovery, compensation retry/operator controls, and real end-to-end acceptance.
+The 2026-11-30 audit recorded:
+- Full suite before final hardening: 191 files / 2,049 tests PASS.
+- Post-hardening unit suite: 161 files / 1,847 tests PASS; targeted regression suite: 4 files / 139 tests PASS.
+- Typecheck, lint, build and architecture check passed for the then-current working tree.
+- npm audit could not complete due to registry ECONNRESET.
 
-## P2 â€” Release and portfolio acceptance
+These are historical measurements, not a claim that the current main branch has just rerun the same commands. Check the workflow run and exact SHA before quoting them as current.
 
-### RELEASE-05 â€” v1.0.0 release gate remains blocked
+## Closure policy
 
-- **Status:** Open; not released.
-- **Evidence:** `npm run release:dry-run -- origin/main` on base SHA `db237dc` passed SemVer, package/lockfile parity, Git ref syntax, and local/remote tag-collision checks. It returned exit code 2 because `CHANGELOG.md` contains only `[Unreleased]`, not a versioned `[1.0.0]` release section.
-- **Policy:** Do not create `v1.0.0` merely because the package manifest says `1.0.0`. Require reviewed release notes, a clean reviewed commit, green CI for that exact SHA, and maintainer sign-off.
-
-### PORTFOLIO-06 â€” Hosted demo evidence is read-only, not a full hosted journey
-
-- **Status:** Open.
-- **Evidence:** Staging smoke is 5/5 for health/live, readiness, catalog, and intentionally protected metrics/Swagger routes. Login â†’ cart â†’ checkout has been tested in isolated CI, not as a credentialed hosted-staging journey.
-- **Next:** Provide a safe seeded test account and execute a credentialed HTTPS journey without exposing secrets or production-only endpoints. Attach exact run, SHA, environment, and artifacts.
-
-## P2/P3 â€” Quality and verification blockers
-
-### QUALITY-07 â€” Repository-wide formatting gate is not clean
-
-- **Status:** Open.
-- **Evidence:** `npm run format:check` reported 17 files. The baseline `README.md` also failed Prettier before the current documentation edits. Changed source/test/OpenAPI/release files are checked separately.
-- **Next:** Normalize the 17 files in a dedicated, reviewable formatting-only change; do not hide this result by formatting unrelated files during functional fixes.
-
-### SECURITY-08 â€” Dependency audit could not reach the npm advisory service
-
-- **Status:** Environment blocked; vulnerability status unknown.
-- **Command:** `npm audit --omit=dev --audit-level=high`
-- **Result:** npm registry audit endpoint failed with `ECONNRESET`. This is not a clean audit result.
-- **Next:** Retry from a network that can reach the npm advisory endpoint, save the audit JSON/report, and review production and development dependency findings separately.
-
-## Verification record
-
-- Full test suite before the final authentication/cart hardening: **191 files / 2,049 tests PASS** (30 Nov 2026).
-- After the hardening changes: **161 unit files / 1,847 tests PASS**.
-- Targeted regression suite: **4 files / 139 tests PASS**.
-- ESLint: PASS.
-- Build: PASS.
-- Architecture check: PASS â€” 289 modules / 533 dependencies, no violations.
-- Typecheck: PASS after narrowing the new `verifyEmail()` union in the test.
-- Targeted Prettier check still needs to be rerun after formatting the final auth service test.
-- GitHub CI, quality-gates, and mutation-testing runs for base SHA `db237dc` were green before these local changes; they do not validate the uncommitted working tree.
-- `npm audit`: not completed because the registry endpoint reset the connection.
-
-## Release hold
-
-The repository remains unreleased. G2/G3, #149, and #150 remain PARTIAL/open until every relevant implementation gap and acceptance criterion has evidence from a reviewed commit and the exact deployed/test environment. No score, CI pass, or local unit-test result alone changes that status.
+Close an item only with a reviewed merged commit and evidence matching the acceptance scope. Unit tests, CI, static smoke, isolated full-stack tests and hosted credentialed tests prove different things. Record the exact environment and SHA. Never infer production readiness from a score, closed Issue, passing unit suite or successful read-only smoke alone.

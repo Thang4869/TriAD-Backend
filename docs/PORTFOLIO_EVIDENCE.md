@@ -73,7 +73,7 @@ The documented production checkout path is COD and transaction-based. Prepared S
 
 The commands in section 3 are the reviewer reproduction path. Historical local working-tree counts from 2026-11-30 are intentionally not presented as current CI metrics: they were not tied to an immutable commit or retained workflow artifact.
 
-The latest main-branch CI evidence is [CI run #647](https://github.com/Thang4869/TriAD-Backend/actions/runs/47593864503), on merge commit `bac8a9e1299113903d6e04f3c29e9dba080f7256` (2026-12-06). At the time this page was checked, these jobs had completed successfully:
+The latest main-branch CI evidence is [CI run #647](https://github.com/Thang4869/TriAD-Backend/actions/runs/47593864503), on merge commit `bac8a9e1299113903d6e04f3c29e9dba080f7256` (2026-12-06). All relevant jobs completed successfully, including:
 
 - Unit & Integration Tests, including `npm run test:coverage`
 - Dependency Audit (high/critical gate)
@@ -81,8 +81,7 @@ The latest main-branch CI evidence is [CI run #647](https://github.com/Thang4869
 - Build Application
 - Lint & Type Check, including architecture checks
 - Production Image Runtime Smoke
-
-The Frontend ↔ Backend E2E job was still running when this evidence page was updated. Check the run page for its final result; do not treat it as passed until GitHub reports a successful conclusion.
+- Frontend ↔ Backend E2E
 
 The run publishes these downloadable artifacts:
 
@@ -125,7 +124,7 @@ Use only the dedicated local performance database and Redis namespace described 
 
 ## 7. Claims that remain out of scope
 
-- The public staging demo has only passed read-only health/catalog checks; authenticated loginâ†’cartâ†’checkout has not been independently verified against the hosted staging database. The full journey is covered by the isolated Frontend â†” Backend CI E2E run.
+- The public staging demo has only passed read-only health/catalog checks; authenticated login → cart → checkout has not been independently verified against the hosted staging database. The full journey is covered by the isolated Frontend ↔ Backend CI E2E run.
 - No production RTO, RPO, availability SLO, or capacity guarantee is claimed.
 - No real payment/refund provider is production-wired.
 - Prepared Saga orchestration is not the active production checkout path.

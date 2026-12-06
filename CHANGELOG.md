@@ -6,6 +6,10 @@ Notable user-visible and engineering changes are recorded here. The project uses
 
 ## [1.0.0] - 2026-12-06
 
+**Release:** [TriAD Backend v1.0.0](https://github.com/Thang4869/TriAD-Backend/releases/tag/v1.0.0)  
+**Tag:** [v1.0.0](https://github.com/Thang4869/TriAD-Backend/tree/v1.0.0)  
+**Release commit:** [3e8b0995a4d3a8186abe8d3eac59dbecb0208e83](https://github.com/Thang4869/TriAD-Backend/commit/3e8b0995a4d3a8186abe8d3eac59dbecb0208e83)
+
 ### Added
 
 - Initial versioned release of the TriAD e-commerce backend API, covering product catalog, cart, order management and transactional COD checkout.
@@ -36,7 +40,7 @@ Follow the non-mutating [release dry-run](docs/RELEASING.md) before any tag is c
 1. Confirm exact release commit and green CI; finish the relevant readiness gates.
 2. Summarize changes under Added/Changed/Fixed/Security, with referenced issue/PR numbers.
 3. Review migrations, compatibility, rollback and deployment configuration in [Operations](docs/OPERATIONS.md).
-4. Create a version tag only after review and deploy checks. Never publish or imply `v1.0.0` solely to satisfy a checklist.
-5. Record the release date, signed-off SHA and GitHub Release link in this changelog.
+4. Create a version tag only after review and deploy checks. Never publish or imply a release solely to satisfy a checklist.
+5. After publication, record the release date, release commit SHA and GitHub Release link in the corresponding version section above.
 
-**Status:** Release notes are prepared for review; no tag or GitHub Release exists yet.
+**Status:** v1.0.0 is published on GitHub; the release tag and commit are recorded above.

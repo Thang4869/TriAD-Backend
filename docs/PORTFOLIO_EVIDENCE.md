@@ -1,6 +1,6 @@
 ﻿# Portfolio and reviewer evidence
 
-**Last checked:** 2026-11-30
+**Last checked:** 2026-12-06
 
 This page separates reproducible source-level checks, hosted CI artifacts, local performance observations, and deployment claims. A green workflow does not establish production availability or an SLO.
 
@@ -69,49 +69,41 @@ The local reviewer flow exposes:
 
 The documented production checkout path is COD and transaction-based. Prepared Saga state machines and payment/refund orchestration are not wired into the production checkout runtime.
 
-## 4. Current working-tree verification
+## 4. Reproducible verification
 
-The local working tree was validated on 2026-11-30 after the G2/G3 and documentation changes. These results are **not yet attached to a commit or GitHub Actions run**:
+The commands in section 3 are the reviewer reproduction path. Historical local working-tree counts from 2026-11-30 are intentionally not presented as current CI metrics: they were not tied to an immutable commit or retained workflow artifact.
 
-- Unit tests: 161 files, 1,847 tests passed
-- Integration tests: 30 files, 208 tests passed using isolated Testcontainers PostgreSQL/Redis
-- Typecheck, lint, build, OpenAPI contract tests and architecture check: passed
-- Architecture: 289 modules / 532 dependencies, no dependency violations
-- Prettier: all changed source, test, OpenAPI and release/evidence files passed targeted formatting checks
-- The repository-wide `npm run format:check` still reports pre-existing formatting failures in other files; the baseline `README.md` also fails the same Prettier check before these edits.
+The latest main-branch CI evidence is [CI run #647](https://github.com/Thang4869/TriAD-Backend/actions/runs/47593864503), on merge commit `bac8a9e1299113903d6e04f3c29e9dba080f7256` (2026-12-06). At the time this page was checked, these jobs had completed successfully:
 
-## 5. Hosted CI evidence
-
-The latest main-branch CI run checked here is [CI #633](https://github.com/Thang4869/TriAD-Backend/actions/runs/46303742110), on commit `db237dcfdf5b575926c49b756c634a02c4970634` (2026-11-29). All eight jobs completed successfully:
-
-- Unit & Integration Tests
+- Unit & Integration Tests, including `npm run test:coverage`
 - Dependency Audit (high/critical gate)
-- PostgreSQL Backup Restore Drill
+- PostgreSQL Backup Restore Drill (I9)
 - Build Application
-- Lint & Type Check
+- Lint & Type Check, including architecture checks
 - Production Image Runtime Smoke
-- Frontend â†” Backend E2E
-- Build & Push Docker Image
 
-Artifacts from that run include:
+The Frontend ↔ Backend E2E job was still running when this evidence page was updated. Check the run page for its final result; do not treat it as passed until GitHub reports a successful conclusion.
 
-- `coverage-report` â€” retained until 2026-12-06
-- `fullstack-playwright-report` â€” retained until 2026-12-06
-- `production-image-smoke-logs` â€” retained until 2026-12-06
-- `dependency-audit-report` â€” retained until 2026-12-13
-- `dist` â€” retained until 2026-12-02
+The run publishes these downloadable artifacts:
 
-The artifact links are available from the [CI #633 run page](https://github.com/Thang4869/TriAD-Backend/actions/runs/46303742110).
+- `coverage-report` — [CI run #647](https://github.com/Thang4869/TriAD-Backend/actions/runs/47593864503), retained until 2026-12-13
+- `production-image-smoke-logs` — same run, retained until 2026-12-13
+- `dependency-audit-report` — same run, retained until 2026-12-20
+- `dist` — same run, retained until 2026-12-09
+
+Use the workflow artifact itself for exact coverage values and audit details. This page deliberately does not copy unverified test counts or coverage percentages.
+
+## 5. Hosted CI, mutation and recovery evidence
 
 ### Mutation testing
 
-[Mutation testing #180](https://github.com/Thang4869/TriAD-Backend/actions/runs/46303742175) passed on the same main commit `db237dc` (2026-11-29). Its `mutation-report` artifact is retained until 2027-02-27. The selected mutation scope and exclusions are documented in [MUTATION_TESTING.md](MUTATION_TESTING.md); the score must not be generalized to excluded infrastructure or integration code.
+[Mutation testing run #199](https://github.com/Thang4869/TriAD-Backend/actions/runs/47593864443) passed on the same main commit `bac8a9e1299113903d6e04f3c29e9dba080f7256` (2026-12-06). Its `mutation-report` artifact is retained until 2027-03-06. The selected mutation scope and exclusions are documented in [MUTATION_TESTING.md](MUTATION_TESTING.md); the score must not be generalized to excluded infrastructure or integration code.
 
 ### Runtime recovery
 
-[Full runtime recovery acceptance #20](https://github.com/Thang4869/TriAD-Backend/actions/runs/45692904431) passed on 2026-11-25 for PR commit `5c9e2f1`. The `recovery-runtime-evidence` artifact is retained until 2026-12-09. This is a specific acceptance run on that commit, not a claim that every later commit has repeated the same drill.
+[CI run #647](https://github.com/Thang4869/TriAD-Backend/actions/runs/47593864503) passed the PostgreSQL Backup Restore Drill (I9) on the current main commit. This is repeatable CI recovery evidence for the database backup/restore workflow.
 
-The latest main CI run also passed its PostgreSQL backup/restore drill; see CI #633 above.
+[Full runtime recovery acceptance #20](https://github.com/Thang4869/TriAD-Backend/actions/runs/45692904431) passed on 2026-11-25 for PR commit `5c9e2f1`. Its artifact retention was scheduled through 2026-12-09. This is a specific acceptance run on that commit, not a claim that every later commit repeated the full runtime drill.
 
 ## 6. Checkout load evidence
 

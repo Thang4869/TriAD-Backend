@@ -144,6 +144,12 @@ describe("A1/T6 real process crash (PostgreSQL)", () => {
         where: { id: row.id },
         data: { leaseUntil: new Date(Date.now() - 1000) },
       });
+      await prisma.$executeRaw`
+        UPDATE outbox_handler_log
+        SET "executionLeaseUntil" = NOW() - INTERVAL '1 second'
+        WHERE "outboxEventId" = ${row.id}
+          AND "handlerName" = 'RegistrationVerificationHandler'
+      `;
       const tokenStore = {
         set: vi.fn().mockResolvedValue(undefined),
       } as unknown as TokenStorePort;

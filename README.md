@@ -279,6 +279,18 @@ Development endpoints:
 
 > `/api/docs` and `/metrics` are not mounted by the application in production. The reviewer-facing static contract is [`docs/openapi.json`](docs/openapi.json); regenerate it with `npm run openapi:export` and verify it with `npm run test:contract`. Its server URL is pinned to localhost and does not imply a deployed backend.
 
+Example read-only requests (after starting the local API):
+
+```bash
+# Readiness, including configured infrastructure dependencies.
+curl --fail-with-body --silent --show-error http://localhost:5000/health/ready
+
+# Public product catalog; page and limit are optional (defaults: 1 and 12).
+curl --fail-with-body --silent --show-error "http://localhost:5000/api/products?page=1&limit=12"
+```
+
+The sample `.env.example` leaves `API_EDGE_SECRET` empty for direct local API calls. When that server-side credential is configured, `/api/*` requires the trusted edge; do not expose the credential in browser code, frontend environment variables, shell history, or public examples. These commands target localhost only and are not a hosted API availability claim.
+
 ### 5.2 Frontend Integration
 
 Run the frontend in a separate terminal:

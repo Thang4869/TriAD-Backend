@@ -1,6 +1,7 @@
 import prisma from "@core/database/prisma";
 import { Prisma, Cart as PrismaCart, CartItem as PrismaCartItem } from "@prisma/client";
 import { Cart } from "../../domain/cart.entity";
+import { Money } from "@shared/value-objects/money";
 import type {
   AddCartItemResult,
   ICartRepository,
@@ -57,6 +58,7 @@ export class PrismaCartRepository implements ICartRepository {
   async addItemAtomically(userId: string, productId: string, quantity: number): Promise<AddCartItemResult> {
     return prisma.$transaction(async (tx) => {
       const persisted = await this.lockAndLoadCart(tx, userId);
+      if (!persisted) throw new Error("CART_CREATION_FAILED");
       const [product] = await tx.$queryRaw<Array<{ id: string; name: string; price: Parameters<typeof toSafeMoneyNumber>[0]; stock: number }>>`
         SELECT id, name, price, stock FROM products WHERE id = ${productId} FOR UPDATE
       `;
@@ -70,7 +72,7 @@ export class PrismaCartRepository implements ICartRepository {
         return { status: "insufficient_stock" as const, available: product.stock };
       }
 
-      aggregate.addItem(productId, product.name, toSafeMoneyNumber(product.price), quantity);
+      aggregate.addItem(productId, product.name, new Money(toSafeMoneyNumber(product.price)), quantity);
       const existing = persisted.items.find((item) => item.productId === productId);
       const saved = existing
         ? await tx.cartItem.update({

@@ -25,6 +25,7 @@ function bucketLabel(prefix: string): string {
     "ratelimit:auth:": "auth_identity",
     "ratelimit:totp-ip:": "totp_ip",
     "ratelimit:totp:": "totp_identity",
+    "ratelimit:totp-disable:": "totp_disable_identity",
     "ratelimit:refresh-ip:": "refresh_ip",
   };
   return names[prefix] ?? "custom";
@@ -223,6 +224,21 @@ export const totpRateLimiter = rateLimiter({
   max: 5,
   prefix: "ratelimit:totp:",
   keyGenerator: (req) => `${requestIp(req)}:${preAuthBucket(req)}`,
+});
+
+// Authenticated 2FA disable requests are keyed by the verified account, not
+// the absent pre-auth token used by the login challenge endpoint.
+export const totpDisableRateLimiter = rateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  prefix: "ratelimit:totp-disable:",
+  keyGenerator: (req) => {
+    const userId =
+      req.user && "id" in req.user && typeof req.user.id === "string"
+        ? req.user.id
+        : "missing";
+    return `${requestIp(req)}:${userId}`;
+  },
 });
 
 // Token refresh should not have only the global per-minute request budget.

@@ -27,6 +27,9 @@ const mocks = vi.hoisted(() => ({
     facebookCallback: vi.fn(),
   },
   authMiddleware: vi.fn(),
+  totpIpRateLimiter: vi.fn(),
+  totpRateLimiter: vi.fn(),
+  totpDisableRateLimiter: vi.fn(),
 }));
 
 vi.mock("@config/index", () => ({ config: mocks.config }));
@@ -41,8 +44,9 @@ vi.mock("@shared/middlewares/validation.middleware", () => ({
 vi.mock("@shared/middlewares/rate-limit.middleware", () => ({
   authRateLimiter: vi.fn(),
   authIpRateLimiter: vi.fn(),
-  totpRateLimiter: vi.fn(),
-  totpIpRateLimiter: vi.fn(),
+  totpRateLimiter: mocks.totpRateLimiter,
+  totpIpRateLimiter: mocks.totpIpRateLimiter,
+  totpDisableRateLimiter: mocks.totpDisableRateLimiter,
   refreshRateLimiter: vi.fn(),
 }));
 vi.mock("@shared/middlewares/csrf.middleware", () => ({
@@ -74,6 +78,30 @@ function routeHandler(path: string) {
   if (!layer?.route) throw new Error(`Route not found: ${path}`);
   return layer.route.stack[0].handle;
 }
+
+describe("authRoutes security middleware", () => {
+  it("uses an authenticated account-scoped limiter for 2FA disable", () => {
+    const route = (
+      authRoutes as unknown as {
+        stack: Array<{
+          route?: {
+            path: string;
+            stack: Array<{ handle: unknown }>;
+          };
+        }>;
+      }
+    ).stack.find((entry) => entry.route?.path === "/2fa/disable")?.route;
+
+    expect(route).toBeDefined();
+    const handlers = route!.stack.map((layer) => layer.handle);
+    expect(handlers.indexOf(mocks.authMiddleware)).toBeLessThan(
+      handlers.indexOf(mocks.totpDisableRateLimiter),
+    );
+    expect(handlers).toContain(mocks.totpIpRateLimiter);
+    expect(handlers).toContain(mocks.totpDisableRateLimiter);
+    expect(handlers).not.toContain(mocks.totpRateLimiter);
+  });
+});
 
 describe("authRoutes OAuth start handlers", () => {
   beforeEach(() => {

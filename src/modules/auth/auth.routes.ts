@@ -6,6 +6,7 @@ import {
   authIpRateLimiter,
   totpRateLimiter,
   totpIpRateLimiter,
+  totpDisableRateLimiter,
   refreshRateLimiter,
 } from "@shared/middlewares/rate-limit.middleware";
 import { csrfProtection } from "@shared/middlewares/csrf.middleware";
@@ -18,6 +19,7 @@ import {
   loginSchema,
   refreshSchema,
   verify2FASchema,
+  disable2FASchema,
   verifyEmailSchema,
   resendVerificationSchema,
 } from "./dto";
@@ -92,8 +94,8 @@ router.post(
   "/2fa/disable",
   authMiddleware,
   totpIpRateLimiter,
-  totpRateLimiter,
-  validate(verify2FASchema),
+  totpDisableRateLimiter,
+  validate(disable2FASchema),
   authController.disable2FA,
 );
 router.post(

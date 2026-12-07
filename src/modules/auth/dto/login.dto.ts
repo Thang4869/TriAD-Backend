@@ -30,6 +30,12 @@ export const verify2FASchema = z.object({
   }),
 });
 
+export const disable2FASchema = z.object({
+  body: z.object({
+    token: z.string().regex(/^[0-9]{6}$/, "Token must be 6 digits"),
+  }),
+});
+
 export const enable2FASchema = z.object({
   body: z.object({}),
 });

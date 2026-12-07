@@ -179,6 +179,14 @@ export class AuthController {
     sendSuccess(res, result);
   });
 
+  disable2FA = asyncHandler(async (req: Request, res: Response) => {
+    const userId = (req.user as { id: string }).id;
+    const { token } = req.body;
+    if (!token) throw new ValidationError("Token is required");
+    const result = await this.service.disable2FA(userId, token);
+    sendSuccess(res, result);
+  });
+
   verifyTOTP = asyncHandler(async (req: Request, res: Response) => {
     const { preAuthToken, token } = req.body;
     if (!preAuthToken || !token)

@@ -89,6 +89,14 @@ router.get("/csrf", authMiddleware, authController.csrf);
 router.post("/2fa/enable", authMiddleware, authController.enable2FA);
 router.post("/2fa/verify", authMiddleware, authController.verify2FA);
 router.post(
+  "/2fa/disable",
+  authMiddleware,
+  totpIpRateLimiter,
+  totpRateLimiter,
+  validate(verify2FASchema),
+  authController.disable2FA,
+);
+router.post(
   "/verify-totp",
   totpIpRateLimiter,
   totpRateLimiter,

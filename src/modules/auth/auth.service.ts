@@ -157,6 +157,10 @@ export class AuthService {
     return this.twoFactorService.verify2FA(userId, token);
   }
 
+  async disable2FA(userId: string, token: string) {
+    return this.twoFactorService.disable2FA(userId, token);
+  }
+
   async verifyTOTP(preAuthToken: string, token: string) {
     return this.twoFactorService.verifyTOTP(preAuthToken, token);
   }

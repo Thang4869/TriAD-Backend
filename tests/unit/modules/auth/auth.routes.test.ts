@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     csrf: vi.fn(),
     enable2FA: vi.fn(),
     verify2FA: vi.fn(),
+    disable2FA: vi.fn(),
     verifyTOTP: vi.fn(),
     googleCallback: vi.fn(),
     facebookCallback: vi.fn(),

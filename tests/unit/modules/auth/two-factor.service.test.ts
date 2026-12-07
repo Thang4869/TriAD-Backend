@@ -121,6 +121,46 @@ describe("TwoFactorService uncovered branches", () => {
     });
   });
 
+  it("disables 2FA only after a valid current TOTP and clears the stored secret", async () => {
+    const { service, repository } = setup();
+    await expect(service.disable2FA("user-1", validCode())).resolves.toEqual({
+      enabled: false,
+    });
+    expect(repository.updateUser).toHaveBeenCalledWith("user-1", {
+      is2FAEnabled: false,
+      totpSecret: null,
+    });
+  });
+
+  it("rejects disabling 2FA with an invalid TOTP", async () => {
+    const { service, repository } = setup();
+    await expect(service.disable2FA("user-1", "000000")).rejects.toBeInstanceOf(
+      AuthenticationError,
+    );
+    expect(repository.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects a replayed TOTP when disabling 2FA", async () => {
+    const { service, repository, tokenStore } = setup(user, false);
+    await expect(service.disable2FA("user-1", validCode())).rejects.toThrow(
+      "already used",
+    );
+    expect(tokenStore.setIfAbsent).toHaveBeenCalledWith(
+      expect.stringMatching(/^auth:2fa:totp:user-1:\d+$/),
+      "1",
+      90,
+    );
+    expect(repository.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("rejects disabling 2FA when it is not enabled", async () => {
+    const { service, repository } = setup({ ...user, is2FAEnabled: false });
+    await expect(
+      service.disable2FA("user-1", validCode()),
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(repository.updateUser).not.toHaveBeenCalled();
+  });
+
   it("rejects login verification when the account no longer has 2FA enabled", async () => {
     const { service, tokenStore } = setup({ ...user, is2FAEnabled: false });
     await expect(

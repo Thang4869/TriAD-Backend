@@ -494,6 +494,33 @@ describe("AuthController", () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, data: result });
   });
 
+  it("disables two-factor authentication with a verified code", async () => {
+    const result = { enabled: false };
+    const service = {
+      disable2FA: vi.fn().mockResolvedValue(result),
+    } as unknown as AuthService;
+    const res = response();
+    await new AuthController(service).disable2FA(
+      request({ body: { token: "123456" } }),
+      res,
+      vi.fn(),
+    );
+    expect(service.disable2FA).toHaveBeenCalledWith("user-1", "123456");
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: result });
+  });
+
+  it("rejects disabling 2FA without a token", async () => {
+    const service = { disable2FA: vi.fn() } as unknown as AuthService;
+    const next = vi.fn();
+    await new AuthController(service).disable2FA(request(), response(), next);
+    await vi.waitFor(() =>
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Token is required" }),
+      ),
+    );
+    expect(service.disable2FA).not.toHaveBeenCalled();
+  });
+
   it("rejects an unexpected TOTP verification result", async () => {
     const service = {
       verifyTOTP: vi.fn().mockResolvedValue({ unexpected: true }),

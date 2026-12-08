@@ -20,7 +20,10 @@ import type {
   OAuthIdentity,
   OAuthResolution,
 } from "../../application/ports/oauth-identity";
-import { OAuthIdentityUntrustedError } from "../../application/errors/oauth-identity.errors";
+import {
+  OAuthIdentityConflictError,
+  OAuthIdentityUntrustedError,
+} from "../../application/errors/oauth-identity.errors";
 import { persistEvents } from "@core/outbox/persist-domain-events";
 import { UserRegisteredEvent } from "@shared/domain/events/user-events";
 
@@ -104,16 +107,7 @@ export class PrismaAuthRepository
         });
         if (existing) {
           if (!data.emailVerified) throw new OAuthIdentityUntrustedError();
-          await tx.oAuthAccount.create({
-            data: {
-              userId: existing.id,
-              provider: data.provider,
-              providerSubject: data.subject,
-              providerEmail: data.email,
-              providerEmailVerified: true,
-            },
-          });
-          return { user: existing, created: false };
+          throw new OAuthIdentityConflictError();
         }
 
         const created = await tx.user.create({
@@ -161,36 +155,9 @@ export class PrismaAuthRepository
       const existing = await prisma.user.findUnique({
         where: { email: data.email },
       });
-      if (existing && data.emailVerified) {
-        try {
-          await prisma.oAuthAccount.create({
-            data: {
-              userId: existing.id,
-              provider: data.provider,
-              providerSubject: data.subject,
-              providerEmail: data.email,
-              providerEmailVerified: true,
-            },
-          });
-          return { user: existing, created: false };
-        } catch (retryError) {
-          if (
-            retryError instanceof Prisma.PrismaClientKnownRequestError &&
-            retryError.code === "P2002"
-          ) {
-            const raced = await prisma.oAuthAccount.findUnique({
-              where: {
-                provider_providerSubject: {
-                  provider: data.provider,
-                  providerSubject: data.subject,
-                },
-              },
-              include: { user: true },
-            });
-            if (raced) return { user: raced.user, created: false };
-          }
-          throw retryError;
-        }
+      if (existing) {
+        if (!data.emailVerified) throw new OAuthIdentityUntrustedError();
+        throw new OAuthIdentityConflictError();
       }
 
       throw error;

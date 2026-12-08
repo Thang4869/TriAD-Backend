@@ -59,6 +59,41 @@ describe("authenticated API edge", () => {
       });
     },
   );
+  it.each(["google", "facebook"])(
+    "allows only the exact GET %s OAuth callback and strips edge headers",
+    async (provider) => {
+      const app = makeApp();
+      app.get(`/api/auth/${provider}/callback`, (req, res) =>
+        res.json({
+          keyPresent: "x-triad-edge-key" in req.headers,
+          ipHeaderPresent: "x-triad-client-ip" in req.headers,
+        }),
+      );
+
+      const response = await request(app)
+        .get(`/api/auth/${provider}/callback?code=provider-code&state=provider-state`)
+        .set("X-Triad-Edge-Key", secret)
+        .set("X-Triad-Client-Ip", "203.0.113.1");
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        keyPresent: false,
+        ipHeaderPresent: false,
+      });
+    },
+  );
+  it("keeps other methods and paths behind the trusted edge", async () => {
+    const app = makeApp();
+    app.all("/api/auth/google/callback", (_req, res) => res.sendStatus(204));
+
+    expect(
+      (await request(app).post("/api/auth/google/callback")).status,
+    ).toBe(403);
+    expect(
+      (await request(app).get("/api/auth/google/callback/extra")).status,
+    ).toBe(403);
+    expect((await request(app).get("/api/auth/login")).status).toBe(403);
+  });
   it("gates OPTIONS too, while health remains outside the gate", async () => {
     const app = makeApp();
     expect((await request(app).options("/api/example")).status).toBe(403);

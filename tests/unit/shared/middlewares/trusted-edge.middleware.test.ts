@@ -59,6 +59,38 @@ describe("authenticated API edge", () => {
       });
     },
   );
+  it("allows only the exact GET OAuth callback routes without edge headers", async () => {
+    const app = makeApp();
+    app.get("/api/auth/google/callback", (_req, res) => res.sendStatus(204));
+    app.get("/api/auth/facebook/callback", (_req, res) => res.sendStatus(204));
+
+    expect(
+      (
+        await request(app).get(
+          "/api/auth/google/callback?code=google-code&state=google-state",
+        )
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await request(app).get(
+          "/api/auth/facebook/callback?code=facebook-code&state=facebook-state",
+        )
+      ).status,
+    ).toBe(204);
+  });
+  it("keeps other methods and paths behind the trusted edge", async () => {
+    const app = makeApp();
+    app.all("/api/auth/google/callback", (_req, res) => res.sendStatus(204));
+
+    expect(
+      (await request(app).post("/api/auth/google/callback")).status,
+    ).toBe(403);
+    expect(
+      (await request(app).get("/api/auth/google/callback/extra")).status,
+    ).toBe(403);
+    expect((await request(app).get("/api/auth/login")).status).toBe(403);
+  });
   it("gates OPTIONS too, while health remains outside the gate", async () => {
     const app = makeApp();
     expect((await request(app).options("/api/example")).status).toBe(403);

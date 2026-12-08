@@ -72,12 +72,18 @@ export function registerOAuthStrategies(
   authService: AuthService,
   stateStore: OAuthStateStorePort,
 ): void {
-  if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
+  // Normalize environment values before registering Passport strategies.
+  // This prevents invisible whitespace/newline characters from corrupting
+  // OAuth client credentials while keeping the original environment untouched.
+  const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+
+  if (googleClientId && googleClientSecret) {
     passport.use(
       new GoogleStrategy(
         {
-          clientID: process.env.GOOGLE_CLIENT_ID,
-          clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+          clientID: googleClientId,
+          clientSecret: googleClientSecret,
           callbackURL:
             process.env.GOOGLE_CALLBACK_URL || "/api/auth/google/callback",
           store: passportStateStore(stateStore, "GOOGLE"),

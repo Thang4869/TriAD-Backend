@@ -14,17 +14,18 @@ const digest = (value: string): Buffer =>
 export function createTrustedEdgeMiddleware(secret?: string): RequestHandler {
   const expected = secret ? digest(secret) : undefined;
   return (req, res, next) => {
+    const key = req.headers["x-triad-edge-key"];
+    const ip = req.headers["x-triad-client-ip"];
+    // Never pass the shared credential to routes, request logging or providers.
+    delete req.headers["x-triad-edge-key"];
+    delete req.headers["x-triad-client-ip"];
+
     // OAuth providers redirect browsers directly to the backend callback.
     // Passport still validates the one-time OAuth state on these exact GET routes.
     if (req.method === "GET" && OAUTH_CALLBACK_PATHS.has(req.path)) {
       return next();
     }
 
-    const key = req.headers["x-triad-edge-key"];
-    const ip = req.headers["x-triad-client-ip"];
-    // Never pass the shared credential to routes, request logging or providers.
-    delete req.headers["x-triad-edge-key"];
-    delete req.headers["x-triad-client-ip"];
     if (!expected) return next();
 
     if (

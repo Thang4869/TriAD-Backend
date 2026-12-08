@@ -56,6 +56,9 @@ export class PrismaAuthRepository
         email: true,
         role: true,
         isVerified: true,
+        isSuspended: true,
+        deletedAt: true,
+        tokenVersion: true,
       },
     });
   }
@@ -188,7 +191,13 @@ export class PrismaAuthRepository
   }
 
   async deleteRefreshTokensByUserId(userId: string): Promise<void> {
-    await prisma.refreshToken.deleteMany({ where: { userId } });
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { tokenVersion: { increment: 1 } },
+      });
+      await tx.refreshToken.deleteMany({ where: { userId } });
+    });
   }
 
   async findRefreshTokenByFamily(

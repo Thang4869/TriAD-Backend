@@ -215,6 +215,17 @@ describe("TokenService.generateTokens", () => {
     });
   });
 
+  it("embeds the current user session version in access tokens", async () => {
+    await new TokenService(createRepo(), createTokenStore()).generateTokens({
+      ...user,
+      tokenVersion: 7,
+    });
+
+    expect(vi.mocked(signToken).mock.calls[0][0]).toMatchObject({
+      sessionVersion: 7,
+    });
+  });
+
   it("preserves the CSRF session binding across refresh rotation", async () => {
     await new TokenService(createRepo(), createTokenStore()).generateTokens(
       user,

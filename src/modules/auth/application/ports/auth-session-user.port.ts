@@ -5,6 +5,9 @@ export interface AuthSessionUser {
   email: string;
   role: Role;
   isVerified: boolean;
+  isSuspended?: boolean;
+  deletedAt?: Date | null;
+  tokenVersion?: number;
 }
 
 export interface AuthSessionUserPort {

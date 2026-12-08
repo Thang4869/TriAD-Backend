@@ -75,6 +75,9 @@ export class AuthService {
 
     const foundUser = await this.repository.findUserById(userId);
     if (!foundUser) throw new ValidationError("User not found");
+    if (foundUser.isSuspended || foundUser.deletedAt) {
+      throw new AuthenticationError("Account is locked or unavailable");
+    }
 
     if (foundUser.isVerified) {
       const consumedUserId = await this.tokenStore.getAndDelete(
@@ -114,7 +117,7 @@ export class AuthService {
 
   async resendVerificationEmail(email: string) {
     const user = await this.repository.findUserByEmail(email);
-    if (user && !user.isVerified) {
+    if (user && !user.isVerified && !user.isSuspended && !user.deletedAt) {
       await this.sendVerificationEmail(user);
     }
     return {
@@ -126,9 +129,11 @@ export class AuthService {
   async login(email: string, password: string) {
     const user = await this.repository.findUserByEmail(email);
     if (!user) throw new AuthenticationError("Invalid credentials");
-
     const isValid = await comparePassword(password, user.password || "");
     if (!isValid) throw new AuthenticationError("Invalid credentials");
+    if (user.isSuspended || user.deletedAt) {
+      throw new AuthenticationError("Account is locked or unavailable");
+    }
 
     if (!user.isVerified)
       throw new AuthenticationError("Please verify your email");
@@ -190,6 +195,9 @@ export class AuthService {
 
     // New unverified identities receive their verification message through
     // the already-committed UserRegistered outbox event, never inline here.
+    if (resolution.user.isSuspended || resolution.user.deletedAt) {
+      throw new AuthenticationError("Account is locked or unavailable");
+    }
     if (!resolution.user.isVerified) {
       throw new OAuthIdentityUntrustedError();
     }

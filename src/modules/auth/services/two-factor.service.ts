@@ -108,8 +108,16 @@ export class TwoFactorService {
     const userId =
       await this.tokenService.getTwoFactorPreAuthUserId(preAuthToken);
     const user = await this.authRepository.findUserById(userId);
-    if (!user || !user.totpSecret || !user.is2FAEnabled) {
-      throw new AuthenticationError("2FA is not enabled");
+    if (
+      !user ||
+      user.isSuspended ||
+      user.deletedAt ||
+      !user.totpSecret ||
+      !user.is2FAEnabled
+    ) {
+      throw new AuthenticationError(
+        "2FA is not enabled or account is unavailable",
+      );
     }
 
     const totpSecret = decryptTotpSecret(

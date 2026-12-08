@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
+import { OAuthIdentityConflictError, OAuthIdentityUntrustedError } from "@modules/auth/application/errors/oauth-identity.errors";
 
 const { prismaMock, txMock } = vi.hoisted(() => {
   const txMock = {
@@ -76,56 +77,46 @@ describe("PrismaAuthRepository OAuth unique-conflict recovery", () => {
     expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
   });
 
-  it("links an existing verified user after the initial transaction conflicts", async () => {
-    prismaMock.$transaction.mockRejectedValueOnce(uniqueConflict());
+  it("rejects linking an existing verified user after the initial transaction conflicts", async () => {
+    const originalError = uniqueConflict();
+    prismaMock.$transaction.mockRejectedValueOnce(originalError);
     prismaMock.oAuthAccount.findUnique.mockResolvedValueOnce(null);
     prismaMock.user.findUnique.mockResolvedValueOnce(user);
-    prismaMock.oAuthAccount.create.mockResolvedValueOnce({});
 
     await expect(
       new PrismaAuthRepository().resolveOAuthIdentity(identity),
-    ).resolves.toEqual({ user, created: false });
+    ).rejects.toBeInstanceOf(OAuthIdentityConflictError);
 
-    expect(prismaMock.oAuthAccount.create).toHaveBeenCalledWith({
-      data: {
-        userId: user.id,
-        provider: identity.provider,
-        providerSubject: identity.subject,
-        providerEmail: identity.email,
-        providerEmailVerified: true,
-      },
-    });
+    expect(prismaMock.oAuthAccount.create).not.toHaveBeenCalled();
   });
 
-  it("returns the raced OAuth link when retrying account creation also conflicts", async () => {
-    const racedUser = { ...user, id: "raced-user" };
-    prismaMock.$transaction.mockRejectedValueOnce(uniqueConflict());
-    prismaMock.oAuthAccount.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ user: racedUser });
+  it("rejects a concurrent email collision without linking another provider", async () => {
+    const conflict = uniqueConflict();
+    prismaMock.$transaction.mockRejectedValueOnce(conflict);
+    prismaMock.oAuthAccount.findUnique.mockResolvedValueOnce(null);
     prismaMock.user.findUnique.mockResolvedValueOnce(user);
-    prismaMock.oAuthAccount.create.mockRejectedValueOnce(uniqueConflict());
 
     await expect(
       new PrismaAuthRepository().resolveOAuthIdentity(identity),
-    ).resolves.toEqual({ user: racedUser, created: false });
+    ).rejects.toBeInstanceOf(OAuthIdentityConflictError);
+
+    expect(prismaMock.oAuthAccount.create).not.toHaveBeenCalled();
   });
 
-  it("rethrows the retry conflict when no raced OAuth link exists", async () => {
-    const retryError = uniqueConflict();
-    prismaMock.$transaction.mockRejectedValueOnce(uniqueConflict());
-    prismaMock.oAuthAccount.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null);
-    prismaMock.user.findUnique.mockResolvedValueOnce(user);
-    prismaMock.oAuthAccount.create.mockRejectedValueOnce(retryError);
+  it("rethrows the original unique conflict when no raced OAuth link or email account exists", async () => {
+    const originalError = uniqueConflict();
+    prismaMock.$transaction.mockRejectedValueOnce(originalError);
+    prismaMock.oAuthAccount.findUnique.mockResolvedValueOnce(null);
+    prismaMock.user.findUnique.mockResolvedValueOnce(null);
 
     await expect(
       new PrismaAuthRepository().resolveOAuthIdentity(identity),
-    ).rejects.toBe(retryError);
+    ).rejects.toBe(originalError);
+
+    expect(prismaMock.oAuthAccount.create).not.toHaveBeenCalled();
   });
 
-  it("does not link an existing user when the provider email is unverified", async () => {
+  it("rejects linking an unverified provider email to an existing account", async () => {
     const originalError = uniqueConflict();
     prismaMock.$transaction.mockRejectedValueOnce(originalError);
     prismaMock.oAuthAccount.findUnique.mockResolvedValueOnce(null);
@@ -136,7 +127,7 @@ describe("PrismaAuthRepository OAuth unique-conflict recovery", () => {
         ...identity,
         emailVerified: false,
       }),
-    ).rejects.toBe(originalError);
+    ).rejects.toBeInstanceOf(OAuthIdentityUntrustedError);
 
     expect(prismaMock.oAuthAccount.create).not.toHaveBeenCalled();
   });

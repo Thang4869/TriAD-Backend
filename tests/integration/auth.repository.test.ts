@@ -544,7 +544,7 @@ describe("PrismaAuthRepository (integration)", () => {
       ).resolves.toMatchObject({ userId: result.user.id });
     });
 
-    it("links a verified provider identity to an existing user", async () => {
+    it("does not link a verified provider identity to an existing password account", async () => {
       const email = `oauth-link-${Date.now()}@test.com`;
       const user = await repository.createUser({
         email,
@@ -554,17 +554,17 @@ describe("PrismaAuthRepository (integration)", () => {
       });
       const subject = `google-link-${Date.now()}`;
 
-      const result = await repository.resolveOAuthIdentity({
-        provider: "GOOGLE",
-        subject,
-        email,
-        emailVerified: true,
-        firstName: "Google",
-        lastName: "User",
-      });
+      await expect(
+        repository.resolveOAuthIdentity({
+          provider: "GOOGLE",
+          subject,
+          email,
+          emailVerified: true,
+          firstName: "Google",
+          lastName: "User",
+        }),
+      ).rejects.toThrow("An account with this email already exists");
 
-      expect(result.created).toBe(false);
-      expect(result.user.id).toBe(user.id);
       await expect(
         prisma.oAuthAccount.findUnique({
           where: {
@@ -574,7 +574,9 @@ describe("PrismaAuthRepository (integration)", () => {
             },
           },
         }),
-      ).resolves.toMatchObject({ userId: user.id });
+      ).resolves.toBeNull();
+      await expect(prisma.user.findUnique({ where: { id: user.id } }))
+        .resolves.toMatchObject({ email, password: "h" });
     });
 
     it("rejects an unverified provider from linking an existing user", async () => {

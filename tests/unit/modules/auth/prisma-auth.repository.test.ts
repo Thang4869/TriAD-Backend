@@ -160,88 +160,34 @@ describe("PrismaAuthRepository", () => {
     expect(mocks.tx.user.create).not.toHaveBeenCalled();
   });
 
-  it("links a verified provider identity to an existing email account", async () => {
+  it("rejects linking a verified provider identity to an existing email account", async () => {
     mocks.tx.user.findUnique.mockResolvedValue(user);
 
     await expect(
       new PrismaAuthRepository().resolveOAuthIdentity(identity),
-    ).resolves.toEqual({ user, created: false });
+    ).rejects.toThrow("An account with this email already exists");
 
-    expect(mocks.tx.oAuthAccount.create).toHaveBeenCalledWith({
-      data: {
-        userId: user.id,
-        provider: identity.provider,
-        providerSubject: identity.subject,
-        providerEmail: identity.email,
-        providerEmailVerified: true,
-      },
-    });
+    expect(mocks.tx.oAuthAccount.create).not.toHaveBeenCalled();
     expect(mocks.tx.user.create).not.toHaveBeenCalled();
   });
 
-  it("recovers a concurrent OAuth link created by another transaction", async () => {
-    const racedUser = { ...user, id: "user-raced" };
-    const conflict = () =>
-      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-        code: "P2002",
-        clientVersion: "test",
-        meta: { target: ["provider", "providerSubject"] },
-      });
+  it("rejects a concurrent email collision without linking another provider", async () => {
+    const conflict = new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
+      code: "P2002",
+      clientVersion: "test",
+      meta: { target: ["email"] },
+    });
     mocks.tx.oAuthAccount.findUnique.mockResolvedValue(null);
-    mocks.tx.user.findUnique.mockResolvedValue(user);
-    mocks.tx.oAuthAccount.create.mockRejectedValueOnce(conflict());
-    mocks.prisma.oAuthAccount.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ user: racedUser });
-    mocks.prisma.user.findUnique.mockResolvedValue(user);
-    mocks.prisma.oAuthAccount.create.mockRejectedValueOnce(conflict());
-
-    await expect(
-      new PrismaAuthRepository().resolveOAuthIdentity(identity),
-    ).resolves.toEqual({ user: racedUser, created: false });
-  });
-
-  it("rethrows a concurrent OAuth conflict when the competing link cannot be read", async () => {
-    const conflict = () =>
-      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-        code: "P2002",
-        clientVersion: "test",
-        meta: { target: ["provider", "providerSubject"] },
-      });
-    mocks.tx.oAuthAccount.findUnique.mockResolvedValue(null);
-    mocks.tx.user.findUnique.mockResolvedValue(user);
-    mocks.tx.oAuthAccount.create.mockRejectedValueOnce(conflict());
-    mocks.prisma.oAuthAccount.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null);
-    mocks.prisma.user.findUnique.mockResolvedValue(user);
-    mocks.prisma.oAuthAccount.create.mockRejectedValueOnce(conflict());
-
-    await expect(
-      new PrismaAuthRepository().resolveOAuthIdentity(identity),
-    ).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
-  });
-
-  it("rethrows non-Prisma errors from the concurrent OAuth retry", async () => {
-    const transactionConflict = new Prisma.PrismaClientKnownRequestError(
-      "Unique constraint failed",
-      {
-        code: "P2002",
-        clientVersion: "test",
-        meta: { target: ["provider", "providerSubject"] },
-      },
-    );
-    const retryError = new Error("OAuth persistence unavailable");
-    mocks.tx.oAuthAccount.findUnique.mockResolvedValue(null);
-    mocks.tx.user.findUnique.mockResolvedValue(user);
-    mocks.tx.oAuthAccount.create.mockRejectedValueOnce(transactionConflict);
+    mocks.tx.user.findUnique.mockResolvedValue(null);
+    mocks.tx.user.create.mockRejectedValue(conflict);
     mocks.prisma.oAuthAccount.findUnique.mockResolvedValue(null);
     mocks.prisma.user.findUnique.mockResolvedValue(user);
-    mocks.prisma.oAuthAccount.create.mockRejectedValueOnce(retryError);
 
     await expect(
       new PrismaAuthRepository().resolveOAuthIdentity(identity),
-    ).rejects.toBe(retryError);
+    ).rejects.toThrow("An account with this email already exists");
+
+    expect(mocks.prisma.oAuthAccount.create).not.toHaveBeenCalled();
   });
 
   it("rejects linking an unverified provider email to an existing account", async () => {

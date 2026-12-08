@@ -10,7 +10,10 @@ import type {
   OAuthProvider,
 } from "../application/ports/oauth-identity";
 import type { StateStore } from "passport-oauth2";
-import { OAuthIdentityUntrustedError } from "../application/errors/oauth-identity.errors";
+import {
+  OAuthIdentityConflictError,
+  OAuthIdentityUntrustedError,
+} from "../application/errors/oauth-identity.errors";
 
 export function mapGoogleProfile(profile: GoogleProfile): OAuthIdentity {
   const email = profile.emails?.[0];
@@ -110,7 +113,10 @@ export function registerOAuthStrategies(
             const tokens = await authService.generateTokens(user);
             return done(null, { user, tokens });
           } catch (error) {
-            if (error instanceof OAuthIdentityUntrustedError) {
+            if (
+              error instanceof OAuthIdentityUntrustedError ||
+              error instanceof OAuthIdentityConflictError
+            ) {
               return done(null, { emailVerificationRequired: true });
             }
             return done(error as Error, undefined);
@@ -156,7 +162,10 @@ export function registerOAuthStrategies(
             const tokens = await authService.generateTokens(user);
             return done(null, { user, tokens });
           } catch (error) {
-            if (error instanceof OAuthIdentityUntrustedError) {
+            if (
+              error instanceof OAuthIdentityUntrustedError ||
+              error instanceof OAuthIdentityConflictError
+            ) {
               return done(null, { emailVerificationRequired: true });
             }
             return done(error as Error, undefined);

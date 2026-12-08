@@ -281,7 +281,7 @@ export class AuthController {
           cookieOptions(5 * 60 * 1000, OAUTH_2FA_COOKIE_PATH),
         );
         const redirectUrl = new URL(config.FRONTEND_URL);
-        redirectUrl.hash = `oauth2fa=1&provider=${provider}`;
+        redirectUrl.hash = `oauth2fa=${encodeURIComponent(result.twoFactor.preAuthToken)}&provider=${provider}`;
         res.redirect(redirectUrl.toString());
         return;
       }

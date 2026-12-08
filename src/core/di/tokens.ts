@@ -58,6 +58,7 @@ import type { MetricsPort } from "@shared/application/observability/metrics.port
 import type { AuditRepository } from "@modules/admin/audit/application/audit.repository.port";
 import type { AuditService } from "@modules/admin/audit/application/audit.service";
 import type { AuditController } from "@modules/admin/audit/audit.controller";
+import type { AdminUsersController } from "@modules/admin/users/admin-users.controller";
 import { TokenService } from "@/modules/auth/services/token.service";
 import { TwoFactorService } from "@/modules/auth/services/two-factor.service";
 import { StockReservationService } from "@/modules/checkout/services/stock-reservation.service";
@@ -128,6 +129,9 @@ export const TOKENS = {
     "NotificationsController",
   ),
   AuditController: createToken<AuditController>("AuditController"),
+  AdminUsersController: createToken<AdminUsersController>(
+    "AdminUsersController",
+  ),
 
   // Domain event handlers
   ProjectionHandler: createToken<ProjectionHandler>("ProjectionHandler"),

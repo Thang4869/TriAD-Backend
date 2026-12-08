@@ -8,6 +8,9 @@ export interface AuthUser {
   password: string | null;
   role: Role;
   isVerified: boolean;
+  isSuspended?: boolean;
+  deletedAt?: Date | null;
+  tokenVersion?: number;
   is2FAEnabled: boolean;
   totpSecret: string | null;
   phone: string | null;

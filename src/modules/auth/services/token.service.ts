@@ -66,7 +66,11 @@ function hasAccessClaims(value: unknown): value is AccessTokenClaims {
     typeof value.email === "string" &&
     typeof value.role === "string" &&
     (value.sessionId === undefined ||
-      (typeof value.sessionId === "string" && value.sessionId.length > 0))
+      (typeof value.sessionId === "string" && value.sessionId.length > 0)) &&
+    (value.sessionVersion === undefined ||
+      (typeof value.sessionVersion === "number" &&
+        Number.isInteger(value.sessionVersion) &&
+        value.sessionVersion >= 0))
   );
 }
 
@@ -117,7 +121,7 @@ export class TokenService implements AccessTokenVerifierPort {
   }
 
   private signAccessToken(
-    user: Pick<AuthUser, "id" | "email" | "role">,
+    user: Pick<AuthUser, "id" | "email" | "role" | "tokenVersion">,
     sessionId: string,
   ) {
     return signToken(
@@ -127,6 +131,7 @@ export class TokenService implements AccessTokenVerifierPort {
         email: user.email,
         role: user.role,
         sessionId,
+        sessionVersion: user.tokenVersion ?? 0,
       },
       TokenService.ACCESS_SECRET,
       TokenService.ACCESS_EXPIRY,
@@ -344,6 +349,9 @@ export class TokenService implements AccessTokenVerifierPort {
       }
       if (tokenRecord.userId !== sub) {
         throw new AuthenticationError("User ID mismatch");
+      }
+      if (tokenRecord.user.isSuspended || tokenRecord.user.deletedAt) {
+        throw new AuthenticationError("Account is unavailable");
       }
 
       const latestToken =

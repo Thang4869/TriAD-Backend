@@ -9,6 +9,7 @@ export interface AccessTokenClaims {
   exp: number;
   // Absent only on pre-migration tokens; new cookie writes require this binding.
   sessionId?: string;
+  sessionVersion?: number;
 }
 
 export interface AccessTokenVerifierPort {

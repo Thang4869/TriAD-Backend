@@ -6,9 +6,9 @@ import { OAuthIdentityUntrustedError } from "@modules/auth/application/errors/oa
 
 const mocks = vi.hoisted(() => {
   const tx = {
-    user: { create: vi.fn(), findUnique: vi.fn() },
+    user: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     oAuthAccount: { findUnique: vi.fn(), create: vi.fn() },
-    refreshToken: { updateMany: vi.fn(), create: vi.fn() },
+    refreshToken: { updateMany: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
   };
   const prisma = {
     user: { findUnique: vi.fn(), update: vi.fn() },
@@ -67,6 +67,7 @@ describe("PrismaAuthRepository", () => {
     mocks.prisma.user.update.mockResolvedValue(user);
     mocks.tx.user.create.mockResolvedValue(user);
     mocks.tx.user.findUnique.mockResolvedValue(null);
+    mocks.tx.user.update.mockResolvedValue(user);
     mocks.tx.oAuthAccount.findUnique.mockResolvedValue(null);
     mocks.tx.oAuthAccount.create.mockResolvedValue({});
     mocks.prisma.oAuthAccount.findUnique.mockResolvedValue(null);
@@ -79,6 +80,7 @@ describe("PrismaAuthRepository", () => {
     mocks.prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
     mocks.tx.refreshToken.updateMany.mockResolvedValue({ count: 1 });
     mocks.tx.refreshToken.create.mockResolvedValue(refreshToken);
+    mocks.tx.refreshToken.deleteMany.mockResolvedValue({ count: 1 });
   });
 
   it("finds a user by email", async () => {
@@ -105,6 +107,9 @@ describe("PrismaAuthRepository", () => {
       email: user.email,
       role: "USER",
       isVerified: true,
+      isSuspended: false,
+      deletedAt: null,
+      tokenVersion: 0,
     };
     mocks.prisma.user.findUnique.mockResolvedValue(session);
 
@@ -113,7 +118,15 @@ describe("PrismaAuthRepository", () => {
     );
     expect(mocks.prisma.user.findUnique).toHaveBeenCalledWith({
       where: { id: user.id },
-      select: { id: true, email: true, role: true, isVerified: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        isVerified: true,
+        isSuspended: true,
+        deletedAt: true,
+        tokenVersion: true,
+      },
     });
   });
 
@@ -172,11 +185,14 @@ describe("PrismaAuthRepository", () => {
   });
 
   it("rejects a concurrent email collision without linking another provider", async () => {
-    const conflict = new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-      code: "P2002",
-      clientVersion: "test",
-      meta: { target: ["email"] },
-    });
+    const conflict = new Prisma.PrismaClientKnownRequestError(
+      "Unique constraint failed",
+      {
+        code: "P2002",
+        clientVersion: "test",
+        meta: { target: ["email"] },
+      },
+    );
     mocks.tx.oAuthAccount.findUnique.mockResolvedValue(null);
     mocks.tx.user.findUnique.mockResolvedValue(null);
     mocks.tx.user.create.mockRejectedValue(conflict);
@@ -276,7 +292,11 @@ describe("PrismaAuthRepository", () => {
     await expect(
       new PrismaAuthRepository().deleteRefreshTokensByUserId(user.id),
     ).resolves.toBeUndefined();
-    expect(mocks.prisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+    expect(mocks.tx.user.update).toHaveBeenCalledWith({
+      where: { id: user.id },
+      data: { tokenVersion: { increment: 1 } },
+    });
+    expect(mocks.tx.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: { userId: user.id },
     });
   });

@@ -17,6 +17,9 @@ model User {
   role          Role           @default(USER)
   isVerified    Boolean        @default(false)
   is2FAEnabled  Boolean        @default(false)
+  isSuspended   Boolean        @default(false)
+  deletedAt     DateTime?
+  tokenVersion  Int            @default(0)
   totpSecret    String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
@@ -28,6 +31,7 @@ model User {
   wishlistItems WishlistItem[]
   oauthAccounts OAuthAccount[]
 
+  @@index([isSuspended, deletedAt, createdAt])
   @@map("users")
 }
 

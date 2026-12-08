@@ -32,6 +32,15 @@ export function createAuthMiddleware(
       if (!user || !user.isVerified) {
         throw new AuthenticationError("User not found or not verified");
       }
+      if (
+        user.isSuspended ||
+        user.deletedAt ||
+        (decoded.sessionVersion ?? 0) !== (user.tokenVersion ?? 0)
+      ) {
+        throw new AuthenticationError(
+          "Account is unavailable or session was revoked",
+        );
+      }
 
       req.user = {
         id: user.id,
@@ -62,7 +71,12 @@ export function createOptionalAuthMiddleware(
           throw new AuthenticationError("Token revoked");
         }
         const user = await users.findById(decoded.sub);
-        if (user?.isVerified) {
+        if (
+          user?.isVerified &&
+          !user.isSuspended &&
+          !user.deletedAt &&
+          (decoded.sessionVersion ?? 0) === (user.tokenVersion ?? 0)
+        ) {
           req.user = {
             id: user.id,
             email: user.email,

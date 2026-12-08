@@ -196,6 +196,58 @@ describe("authMiddleware", () => {
     expect(error.message).toBe("User not found or not verified");
   });
 
+  it("blocks a suspended account even when its access token is otherwise valid", async () => {
+    vi.mocked(mockedUsers.findById).mockResolvedValue({
+      ...VERIFIED_USER,
+      isSuspended: true,
+      tokenVersion: 0,
+    } as never);
+    const next = vi.fn() as NextFunction;
+
+    await authMiddleware(
+      createReq({ headers: { authorization: "Bearer valid.token" } }),
+      {} as Response,
+      next,
+    );
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "Account is unavailable or session was revoked",
+      }),
+    );
+  });
+
+  it("rejects an access token after the user session version changes", async () => {
+    vi.mocked(mockedTokenService.verifyAccessToken).mockReturnValue({
+      sub: "user-1",
+      email: "a@b.com",
+      role: "USER",
+      jti: "token-id",
+      iss: "triad-backend",
+      aud: "triad:access",
+      tokenType: "access",
+      exp: 1999999999,
+      sessionVersion: 1,
+    });
+    vi.mocked(mockedUsers.findById).mockResolvedValue({
+      ...VERIFIED_USER,
+      tokenVersion: 2,
+    } as never);
+    const next = vi.fn() as NextFunction;
+
+    await authMiddleware(
+      createReq({ headers: { authorization: "Bearer valid.token" } }),
+      {} as Response,
+      next,
+    );
+
+    expect(next).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "Account is unavailable or session was revoked",
+      }),
+    );
+  });
+
   it("user chưa verify email → AuthenticationError", async () => {
     vi.mocked(mockedUsers.findById).mockResolvedValue({
       ...VERIFIED_USER,

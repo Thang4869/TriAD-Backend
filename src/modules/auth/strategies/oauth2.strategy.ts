@@ -10,7 +10,7 @@ import type {
   OAuthProvider,
 } from "../application/ports/oauth-identity";
 import type { StateStore } from "passport-oauth2";
-import { AuthenticationError } from "@shared/errors/application-error";
+import { OAuthIdentityUntrustedError } from "../application/errors/oauth-identity.errors";
 
 export function mapGoogleProfile(profile: GoogleProfile): OAuthIdentity {
   const email = profile.emails?.[0];
@@ -95,14 +95,18 @@ export function registerOAuthStrategies(
             );
 
             if (user.is2FAEnabled) {
-              throw new AuthenticationError(
-                "Two-factor verification is required for OAuth sign-in",
+              const twoFactor = await authService.createOAuthTwoFactorChallenge(
+                user.id,
               );
+              return done(null, { user, twoFactor });
             }
 
             const tokens = await authService.generateTokens(user);
             return done(null, { user, tokens });
           } catch (error) {
+            if (error instanceof OAuthIdentityUntrustedError) {
+              return done(null, { emailVerificationRequired: true });
+            }
             return done(error as Error, undefined);
           }
         },
@@ -110,7 +114,11 @@ export function registerOAuthStrategies(
     );
   }
 
-  if (process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET) {
+  if (
+    process.env.FACEBOOK_OAUTH_ENABLED === "true" &&
+    process.env.FACEBOOK_APP_ID &&
+    process.env.FACEBOOK_APP_SECRET
+  ) {
     passport.use(
       new FacebookStrategy(
         {
@@ -133,14 +141,18 @@ export function registerOAuthStrategies(
             );
 
             if (user.is2FAEnabled) {
-              throw new AuthenticationError(
-                "Two-factor verification is required for OAuth sign-in",
+              const twoFactor = await authService.createOAuthTwoFactorChallenge(
+                user.id,
               );
+              return done(null, { user, twoFactor });
             }
 
             const tokens = await authService.generateTokens(user);
             return done(null, { user, tokens });
           } catch (error) {
+            if (error instanceof OAuthIdentityUntrustedError) {
+              return done(null, { emailVerificationRequired: true });
+            }
             return done(error as Error, undefined);
           }
         },

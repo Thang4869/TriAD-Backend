@@ -351,9 +351,11 @@ describe("TokenService.refreshToken", () => {
 
   it("revokes the family when a revoked token is replayed after the grace period", async () => {
     const repo = createRepo({
-      findRefreshTokenWithUser: vi.fn().mockResolvedValue(
-        tokenRecord({ revokedAt: new Date(Date.now() - 60_000) }),
-      ),
+      findRefreshTokenWithUser: vi
+        .fn()
+        .mockResolvedValue(
+          tokenRecord({ revokedAt: new Date(Date.now() - 60_000) }),
+        ),
       findActiveRefreshTokenByFamily: vi.fn().mockResolvedValue({
         id: "rt-2",
         createdAt: new Date(Date.now() - 60_000),
@@ -520,6 +522,44 @@ describe("TokenService access-token claims and revocation", () => {
       "refresh-secret",
       "7d",
     );
+  });
+
+  it("checks a preauth nonce without consuming it so invalid TOTP attempts can retry", async () => {
+    vi.mocked(verifyToken).mockReturnValue({
+      ...validAccessClaims(),
+      tokenType: "preauth",
+      aud: "triad:preauth",
+      purpose: "2fa",
+    });
+    const store = createTokenStore();
+    store.get.mockResolvedValueOnce("user-1");
+
+    await expect(
+      new TokenService(createRepo(), store).getTwoFactorPreAuthUserId(
+        "PREAUTH",
+      ),
+    ).resolves.toBe("user-1");
+
+    expect(store.get).toHaveBeenCalledWith("auth:2fa:preauth:access-jti-1");
+    expect(store.getAndDelete).not.toHaveBeenCalled();
+  });
+
+  it("rejects a preauth nonce owned by another user without consuming it", async () => {
+    vi.mocked(verifyToken).mockReturnValue({
+      ...validAccessClaims(),
+      tokenType: "preauth",
+      aud: "triad:preauth",
+      purpose: "2fa",
+    });
+    const store = createTokenStore();
+    store.get.mockResolvedValueOnce("another-user");
+
+    await expect(
+      new TokenService(createRepo(), store).getTwoFactorPreAuthUserId(
+        "PREAUTH",
+      ),
+    ).rejects.toThrow("Pre-authentication token already used");
+    expect(store.getAndDelete).not.toHaveBeenCalled();
   });
 
   it("signs and consumes single-use preauth token with isolated class", async () => {

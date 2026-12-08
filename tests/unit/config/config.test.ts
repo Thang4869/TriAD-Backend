@@ -302,6 +302,17 @@ describe("Config validation", () => {
     ]);
   });
 
+  it("disables Facebook OAuth by default and requires an explicit true flag", async () => {
+    delete process.env.FACEBOOK_OAUTH_ENABLED;
+    const defaultConfig = await import("@config");
+    expect(defaultConfig.config.FACEBOOK_OAUTH_ENABLED).toBe(false);
+
+    vi.resetModules();
+    process.env.FACEBOOK_OAUTH_ENABLED = "true";
+    const enabledConfig = await import("@config");
+    expect(enabledConfig.config.FACEBOOK_OAUTH_ENABLED).toBe(true);
+  });
+
   it("returns empty array for CORS_ORIGIN when env var is not set", async () => {
     delete process.env.CORS_ORIGIN;
     const { config } = await import("@config");

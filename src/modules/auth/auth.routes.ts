@@ -36,7 +36,9 @@ const oauthStart =
     const configured =
       provider === "GOOGLE"
         ? config.GOOGLE_CLIENT_ID && config.GOOGLE_CLIENT_SECRET
-        : config.FACEBOOK_APP_ID && config.FACEBOOK_APP_SECRET;
+        : config.FACEBOOK_OAUTH_ENABLED &&
+          config.FACEBOOK_APP_ID &&
+          config.FACEBOOK_APP_SECRET;
     if (!configured) {
       res.redirect(`${config.FRONTEND_URL}?error=oauth_unavailable`);
       return;

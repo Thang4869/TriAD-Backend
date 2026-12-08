@@ -20,18 +20,37 @@ import {
   sendMessage,
 } from "@shared/utils/api-response";
 
-const OAuthCallbackUserSchema = z.object({
-  tokens: z.object({
-    accessToken: z.string().min(1),
-    refreshToken: z.string().min(1),
-  }),
-});
+const OAuthCallbackUserSchema = z
+  .object({
+    tokens: z
+      .object({
+        accessToken: z.string().min(1),
+        refreshToken: z.string().min(1),
+      })
+      .optional(),
+    twoFactor: z
+      .object({
+        requires2FA: z.literal(true),
+        preAuthToken: z.string().min(1),
+      })
+      .optional(),
+    emailVerificationRequired: z.literal(true).optional(),
+  })
+  .refine(
+    (value) =>
+      [value.tokens, value.twoFactor, value.emailVerificationRequired].filter(
+        Boolean,
+      ).length === 1,
+  );
 
-const cookieOptions = (maxAge: number) => ({
+const OAUTH_2FA_COOKIE = "oauth2fa";
+const OAUTH_2FA_COOKIE_PATH = "/api/auth/verify-totp";
+
+const cookieOptions = (maxAge: number, path = "/") => ({
   httpOnly: true,
   secure: config.isProduction,
   sameSite: (config.isProduction ? "none" : "lax") as "none" | "lax",
-  path: "/",
+  path,
   maxAge,
   ...(config.COOKIE_DOMAIN && {
     domain: config.COOKIE_DOMAIN,
@@ -162,7 +181,10 @@ export class AuthController {
       csrfCookieOptions(7 * 24 * 60 * 60 * 1000),
     );
 
-    sendSuccess(res, { csrfToken });
+    sendSuccess(res, {
+      csrfToken,
+      user: req.user as { id: string; email: string; role: string },
+    });
   });
 
   enable2FA = asyncHandler(async (req: Request, res: Response) => {
@@ -188,10 +210,34 @@ export class AuthController {
   });
 
   verifyTOTP = asyncHandler(async (req: Request, res: Response) => {
-    const { preAuthToken, token } = req.body;
+    const preAuthToken =
+      req.body.preAuthToken || req.cookies?.[OAUTH_2FA_COOKIE];
+    const { token } = req.body;
     if (!preAuthToken || !token)
-      throw new ValidationError("preAuthToken and token are required");
-    const result = await this.service.verifyTOTP(preAuthToken, token);
+      throw new ValidationError(
+        "A pre-authentication challenge and TOTP token are required",
+      );
+    let result: Awaited<ReturnType<AuthService["verifyTOTP"]>>;
+    try {
+      result = await this.service.verifyTOTP(preAuthToken, token);
+    } catch (error) {
+      const invalidatesChallenge =
+        error instanceof AuthenticationError &&
+        error.message !== "Invalid TOTP token";
+      if (req.cookies?.[OAUTH_2FA_COOKIE] && invalidatesChallenge) {
+        res.clearCookie(
+          OAUTH_2FA_COOKIE,
+          cookieOptions(0, OAUTH_2FA_COOKIE_PATH),
+        );
+      }
+      throw error;
+    }
+    if (req.cookies?.[OAUTH_2FA_COOKIE]) {
+      res.clearCookie(
+        OAUTH_2FA_COOKIE,
+        cookieOptions(0, OAUTH_2FA_COOKIE_PATH),
+      );
+    }
     if (!isAuthTokens(result))
       throw new ValidationError("Unexpected result from TOTP verification");
     const csrfToken = this.setAuthCookies(
@@ -203,26 +249,67 @@ export class AuthController {
   });
 
   googleCallback = async (req: Request, res: Response) => {
-    try {
-      const { tokens } = OAuthCallbackUserSchema.parse(req.user);
-      this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
-      res.redirect(config.FRONTEND_URL);
-    } catch (error) {
-      logger.error("Google callback error:", error);
-      res.redirect(`${config.FRONTEND_URL}?error=auth_failed`);
-    }
+    this.handleOAuthCallback("google", req, res);
   };
 
   facebookCallback = async (req: Request, res: Response) => {
-    try {
-      const { tokens } = OAuthCallbackUserSchema.parse(req.user);
-      this.setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
-      res.redirect(config.FRONTEND_URL);
-    } catch (error) {
-      logger.error("Facebook callback error:", error);
-      res.redirect(`${config.FRONTEND_URL}?error=auth_failed`);
-    }
+    this.handleOAuthCallback("facebook", req, res);
   };
+
+  private handleOAuthCallback(
+    provider: "google" | "facebook",
+    req: Request,
+    res: Response,
+  ) {
+    try {
+      const result = OAuthCallbackUserSchema.parse(req.user);
+      if (result.emailVerificationRequired) {
+        res.clearCookie(
+          OAUTH_2FA_COOKIE,
+          cookieOptions(0, OAUTH_2FA_COOKIE_PATH),
+        );
+        const redirectUrl = new URL(config.FRONTEND_URL);
+        redirectUrl.searchParams.set("error", "email_verification_required");
+        res.redirect(redirectUrl.toString());
+        return;
+      }
+      if (result.twoFactor) {
+        res.set("Cache-Control", "no-store");
+        res.cookie(
+          OAUTH_2FA_COOKIE,
+          result.twoFactor.preAuthToken,
+          cookieOptions(5 * 60 * 1000, OAUTH_2FA_COOKIE_PATH),
+        );
+        const redirectUrl = new URL(config.FRONTEND_URL);
+        redirectUrl.hash = `oauth2fa=1&provider=${provider}`;
+        res.redirect(redirectUrl.toString());
+        return;
+      }
+      if (!result.tokens)
+        throw new ValidationError("OAuth callback did not return credentials");
+      res.clearCookie(
+        OAUTH_2FA_COOKIE,
+        cookieOptions(0, OAUTH_2FA_COOKIE_PATH),
+      );
+      this.setAuthCookies(
+        res,
+        result.tokens.accessToken,
+        result.tokens.refreshToken,
+      );
+      const redirectUrl = new URL(config.FRONTEND_URL);
+      redirectUrl.hash = "oauth=success";
+      res.redirect(redirectUrl.toString());
+    } catch (error) {
+      logger.error(`${provider} callback error:`, error);
+      res.clearCookie(
+        OAUTH_2FA_COOKIE,
+        cookieOptions(0, OAUTH_2FA_COOKIE_PATH),
+      );
+      const redirectUrl = new URL(config.FRONTEND_URL);
+      redirectUrl.searchParams.set("error", "auth_failed");
+      res.redirect(redirectUrl.toString());
+    }
+  }
 
   private setAuthCookies(
     res: Response,

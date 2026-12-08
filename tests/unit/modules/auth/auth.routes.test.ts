@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     GOOGLE_CLIENT_SECRET: undefined as string | undefined,
     FACEBOOK_APP_ID: undefined as string | undefined,
     FACEBOOK_APP_SECRET: undefined as string | undefined,
+    FACEBOOK_OAUTH_ENABLED: false,
   },
   issue: vi.fn(),
   authenticate: vi.fn(() => vi.fn()),
@@ -110,6 +111,7 @@ describe("authRoutes OAuth start handlers", () => {
     mocks.config.GOOGLE_CLIENT_SECRET = undefined;
     mocks.config.FACEBOOK_APP_ID = undefined;
     mocks.config.FACEBOOK_APP_SECRET = undefined;
+    mocks.config.FACEBOOK_OAUTH_ENABLED = false;
     mocks.issue.mockResolvedValue("issued-state");
     mocks.authenticate.mockReturnValue(vi.fn());
   });
@@ -135,6 +137,24 @@ describe("authRoutes OAuth start handlers", () => {
     },
   );
 
+  it("keeps Facebook OAuth disabled even when credentials exist without the feature flag", async () => {
+    mocks.config.FACEBOOK_APP_ID = "facebook-client";
+    mocks.config.FACEBOOK_APP_SECRET = "facebook-secret";
+    const redirect = vi.fn();
+
+    await routeHandler("/facebook")(
+      {} as Request,
+      { redirect } as unknown as Response,
+      vi.fn(),
+    );
+
+    expect(redirect).toHaveBeenCalledWith(
+      "https://frontend.example?error=oauth_unavailable",
+    );
+    expect(mocks.issue).not.toHaveBeenCalled();
+    expect(mocks.authenticate).not.toHaveBeenCalled();
+  });
+
   it("issues Google state and starts authentication with profile and email scopes", async () => {
     mocks.config.GOOGLE_CLIENT_ID = "google-client";
     mocks.config.GOOGLE_CLIENT_SECRET = "google-secret";
@@ -158,6 +178,7 @@ describe("authRoutes OAuth start handlers", () => {
   it("issues Facebook state and starts authentication with email scope", async () => {
     mocks.config.FACEBOOK_APP_ID = "facebook-client";
     mocks.config.FACEBOOK_APP_SECRET = "facebook-secret";
+    mocks.config.FACEBOOK_OAUTH_ENABLED = true;
     const middleware = vi.fn();
     mocks.authenticate.mockReturnValue(middleware);
     const req = {} as Request;

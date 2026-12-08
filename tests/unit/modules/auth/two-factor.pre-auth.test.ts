@@ -35,9 +35,10 @@ describe("TOTP pre-authentication", () => {
     } as unknown as IAuthRepository;
 
     const tokenService = {
-      consumeTwoFactorPreAuthToken: vi
+      getTwoFactorPreAuthUserId: vi
         .fn()
         .mockRejectedValue(new Error("Pre-authentication token required")),
+      consumeTwoFactorPreAuthToken: vi.fn(),
       generateTokens: vi.fn().mockResolvedValue({
         accessToken: "access",
         refreshToken: "refresh",
@@ -68,6 +69,7 @@ describe("TOTP pre-authentication", () => {
     } as unknown as IAuthRepository;
 
     const tokenService = {
+      getTwoFactorPreAuthUserId: vi.fn().mockResolvedValue("user-1"),
       consumeTwoFactorPreAuthToken: vi.fn().mockResolvedValue("user-1"),
       generateTokens: vi.fn().mockResolvedValue({
         accessToken: "a",
@@ -109,11 +111,12 @@ describe("TOTP pre-authentication", () => {
       } as unknown as IAuthRepository;
 
       const tokenService = {
-        consumeTwoFactorPreAuthToken: vi
+        getTwoFactorPreAuthUserId: vi
           .fn()
           .mockRejectedValue(
             new Error("Invalid or expired pre-authentication token"),
           ),
+        consumeTwoFactorPreAuthToken: vi.fn(),
       } as unknown as TokenService;
 
       const service = new TwoFactorService(

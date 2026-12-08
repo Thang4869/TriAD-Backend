@@ -13,6 +13,7 @@ import type { StateStore } from "passport-oauth2";
 import {
   OAuthIdentityConflictError,
   OAuthIdentityUntrustedError,
+  OAuthAccountDeletedError,
 } from "../application/errors/oauth-identity.errors";
 
 export function mapGoogleProfile(profile: GoogleProfile): OAuthIdentity {
@@ -113,6 +114,8 @@ export function registerOAuthStrategies(
             const tokens = await authService.generateTokens(user);
             return done(null, { user, tokens });
           } catch (error) {
+            if (error instanceof OAuthAccountDeletedError)
+              return done(null, { accountRecoveryRequired: true });
             if (
               error instanceof OAuthIdentityUntrustedError ||
               error instanceof OAuthIdentityConflictError
@@ -162,6 +165,8 @@ export function registerOAuthStrategies(
             const tokens = await authService.generateTokens(user);
             return done(null, { user, tokens });
           } catch (error) {
+            if (error instanceof OAuthAccountDeletedError)
+              return done(null, { accountRecoveryRequired: true });
             if (
               error instanceof OAuthIdentityUntrustedError ||
               error instanceof OAuthIdentityConflictError

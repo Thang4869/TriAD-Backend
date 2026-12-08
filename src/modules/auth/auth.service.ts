@@ -21,7 +21,10 @@ import {
 import config from "@config";
 import { User as UserEntity } from "../users/domain/user.entity";
 import type { OAuthIdentity } from "./application/ports/oauth-identity";
-import { OAuthIdentityUntrustedError } from "./application/errors/oauth-identity.errors";
+import {
+  OAuthIdentityUntrustedError,
+  OAuthAccountDeletedError,
+} from "./application/errors/oauth-identity.errors";
 
 export interface AuthTokens {
   accessToken: string;
@@ -50,7 +53,12 @@ export class AuthService {
 
   async register(data: CreateUserData) {
     const existing = await this.repository.findUserByEmail(data.email);
-    if (existing) throw new ValidationError("Email already registered");
+    if (existing)
+      throw new ValidationError(
+        existing.deletedAt
+          ? "This email belongs to a soft-deleted account. Submit a Support Center recovery request."
+          : "Email already registered",
+      );
 
     const hashedPassword = await hashPassword(data.password);
     const createdUser = await this.repository.createUser({
@@ -195,7 +203,8 @@ export class AuthService {
 
     // New unverified identities receive their verification message through
     // the already-committed UserRegistered outbox event, never inline here.
-    if (resolution.user.isSuspended || resolution.user.deletedAt) {
+    if (resolution.user.deletedAt) throw new OAuthAccountDeletedError();
+    if (resolution.user.isSuspended) {
       throw new AuthenticationError("Account is locked or unavailable");
     }
     if (!resolution.user.isVerified) {

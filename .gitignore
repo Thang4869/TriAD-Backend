@@ -71,3 +71,4 @@ html
 .env.backup-*
 .env.*.backup*
 *.env.backup*
+.env.oauth-testing

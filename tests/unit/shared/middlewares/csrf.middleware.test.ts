@@ -230,6 +230,28 @@ describe("csrfProtection", () => {
     },
   );
 
+  it.each(["tickets", "tickets/lookup", "tickets/reply"])(
+    "allows public Support Center JSON writes with stale cookies: %s",
+    (route) => {
+      const next = run({
+        method: "POST",
+        path: `/api/support/${route}`,
+        cookies: { accessToken: "old-session" },
+        headers: { "content-type": "application/json" },
+      });
+      expect(next).toHaveBeenCalledWith();
+    },
+  );
+
+  it("rejects public Support Center writes submitted as HTML forms", () => {
+    const next = run({
+      method: "POST",
+      path: "/api/support/tickets",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+    });
+    expect(vi.mocked(next).mock.calls[0][0]).toBeInstanceOf(AuthorizationError);
+  });
+
   it("rejects cross-site public JSON authentication without an Origin in production", () => {
     configMock.isProduction = true;
     try {

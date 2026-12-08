@@ -17,6 +17,7 @@ import { registerNotificationsModule } from "@/composition/register-notification
 import { registerDashboardModule } from "@/composition/register-dashboard";
 import { registerAdminAuditModule } from "@/composition/register-admin-audit";
 import { registerAdminUsersModule } from "@/composition/register-admin-users";
+import { registerSupportModule } from "@/composition/register-support";
 
 // Domain-event composition
 import { registerDomainEventHandlers } from "@/composition/register-domain-event-handlers";
@@ -53,6 +54,7 @@ registerNotificationsModule(container);
 registerDashboardModule(container);
 registerAdminAuditModule(container);
 registerAdminUsersModule(container);
+registerSupportModule(container);
 
 // 3. Domain events
 registerDomainEventHandlers(container);
@@ -87,6 +89,8 @@ export const dashboardController = container.resolve(
 );
 
 export const auditController = container.resolve(TOKENS.AuditController);
+
+export const supportController = container.resolve(TOKENS.SupportController);
 
 export const adminUsersController = container.resolve(
   TOKENS.AdminUsersController,

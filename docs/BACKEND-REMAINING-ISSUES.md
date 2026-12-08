@@ -1,7 +1,8 @@
 # TriAD Backend — Remaining Issues & Audit Findings
 
-**Audit date:** 2026-12-06  
-**Repository:** `Thang4869/TriAD-Backend`  
+**Audit date:** 2026-12-08
+
+**Repository:** `Thang4869/TriAD-Backend`
 **Baseline:** current default branch `main`; changes from the 2026-11-30 audit are reconciled against merged source and release evidence.  
 **Release state:** **v1.0.0 published** — https://github.com/Thang4869/TriAD-Backend/releases/tag/v1.0.0.
 
@@ -11,11 +12,11 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 
 ### AUTH-01 — OAuth callbacks bypassed configured 2FA
 
-- **Status:** Fixed in main.
+- **Status:** Implemented in the current local working tree; PR/merge and hosted staging acceptance pending.
 - **File:** `src/modules/auth/strategies/oauth2.strategy.ts`
-- **Change:** Google and Facebook callback strategies check `user.is2FAEnabled` and fail closed rather than issuing access/refresh tokens.
+- **Change:** Google and Facebook callback strategies check `user.is2FAEnabled`; 2FA-enabled users receive a short-lived pre-auth challenge and no access/refresh tokens before TOTP.
 - **Regression tests:** `tests/unit/modules/auth/oauth2.strategy-registration.test.ts`.
-- **Remaining:** This guard is not a complete OAuth + TOTP UX. The frontend OAuth initiation/callback/recovery and OAuth-specific second-factor challenge are not complete. Keep public OAuth disabled until end-to-end flow acceptance.
+- **Remaining:** OAuth-specific TOTP challenge UX is now implemented in Backend and Frontend: callback issues a five-minute HttpOnly cookie scoped to `/api/auth/verify-totp`; frontend completes the challenge without reading the pre-auth token. Run CI and hosted staging acceptance before treating the full journey as closed.
 
 ### AUTH-02 — Email-verification links could bypass 2FA
 
@@ -24,22 +25,25 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 - **Change:** Already-verified and newly-verified accounts with 2FA enabled receive a one-use pre-auth challenge; authentication cookies are not issued before TOTP.
 - **Remaining:** Define and test a per-user invalidation policy for older outstanding verification links after resend or successful verification. Current one-use/expiry behavior does not provide a per-user revocation index.
 
-### OAUTH-03 — Facebook email trust blocks onboarding
+### OAUTH-03 — Facebook email trust and account linking
 
-- **Status:** Open by design; security decision required.
-- **Files:** `src/modules/auth/strategies/oauth2.strategy.ts`, `src/modules/auth/infrastructure/repositories/prisma-auth.repository.ts`.
-- **Evidence:** `mapFacebookProfile()` sets `emailVerified: false`; repository/auth resolution rejects unverified identities.
-- **Impact:** Facebook sign-in/linking is not usable through this strategy.
-- **Next:** Verify exact ownership evidence available from Meta or require separate email/account-link verification. Do not weaken trust checks. Keep Facebook OAuth disabled until implemented and tested.
+- **Status:** Secure fallback implemented in the current local working tree; provider disabled by default; PR/merge and staging acceptance pending.
+- **Files:** `src/config/index.ts`, `src/modules/auth/auth.routes.ts`, `src/modules/auth/strategies/oauth2.strategy.ts`, `src/modules/auth/auth.service.ts`, `src/modules/auth/infrastructure/repositories/prisma-auth.repository.ts`.
+- **Policy:** `FACEBOOK_OAUTH_ENABLED` defaults to `false`; credentials alone cannot enable the provider. Facebook email is always treated as unverified because the current profile contract does not provide trusted verification evidence.
+- **Existing email:** An unverified Facebook email cannot link to an existing account. No automatic account linking by matching email is permitted.
+- **New account:** A new Facebook identity remains unverified and cannot receive a session until the user completes the independent email-verification link. The registration outbox delivers that verification email; the callback returns an explicit verification-required handoff to the frontend.
+- **Existing email collision:** The frontend tells the user to sign in through the existing account method; it does not claim a verification email was sent and does not auto-link the Facebook identity.
+- **Enablement:** Keep the provider disabled until Meta app settings, callback configuration, email-verification delivery and hosted acceptance have been confirmed. Enabling requires both backend `FACEBOOK_OAUTH_ENABLED=true` and frontend `VITE_FACEBOOK_OAUTH_ENABLED=true`; the frontend flag only controls visibility and is not a security boundary. Do not change the mapper to `emailVerified: true` without a documented trusted signal.
 
 ## P2 — Domain model and payment capability
 
-### DOMAIN-01 — Cart aggregate is not the runtime source of truth
+### DOMAIN-01 — Cart aggregate runtime integration
 
-- **Status:** Open.
-- **Evidence:** `src/modules/cart/domain/cart.entity.ts` contains the aggregate and domain events, but the active cart application/repository path has not been shown to construct/hydrate and persist through the aggregate.
-- **Impact:** Aggregate unit tests do not prove API cart mutations enforce aggregate invariants or publish/persist domain events.
-- **Next:** Inspect the actual cart application service/repository path, then either integrate aggregate + outbox with service/API integration tests or explicitly de-scope the unused aggregate/event claims.
+- **Status:** Fixed in main (PR #327); inactive-product guard extended in PR #330.
+- **Files:** `src/modules/cart/cart.service.ts`, `src/modules/cart/infrastructure/repositories/prisma-cart.repository.ts`, `src/modules/cart/application/ports/cart.repository.port.ts`.
+- **Evidence:** Cart mutations execute through aggregate hydration and invariant enforcement inside the repository transaction. Domain events are persisted to Outbox in the same transaction. Integration coverage: `tests/integration/cart.repository.test.ts`; unit regression coverage includes `tests/unit/modules/cart/cart.service.test.ts`.
+- **Additional integrity guard:** PR #330 rejects inactive products during cart mutations and adds corresponding unit coverage.
+- **Acceptance:** Runtime integration is implemented on main. Continue running repository integration and hosted cart smoke tests as release verification; do not re-implement the aggregate.
 
 ### DOMAIN-02 — Mutable CartItem references escaped the aggregate
 
@@ -101,6 +105,7 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 ## Verification record and interpretation
 
 The 2026-11-30 audit recorded:
+
 - Full suite before final hardening: 191 files / 2,049 tests PASS.
 - Post-hardening unit suite: 161 files / 1,847 tests PASS; targeted regression suite: 4 files / 139 tests PASS.
 - Typecheck, lint, build and architecture check passed for the then-current working tree.

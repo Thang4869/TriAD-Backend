@@ -169,6 +169,12 @@ export class AuthService {
     return this.tokenService.refreshToken(refreshToken);
   }
 
+  async createOAuthTwoFactorChallenge(
+    userId: string,
+  ): Promise<TwoFactorRequired> {
+    return this.createTwoFactorChallenge(userId);
+  }
+
   private async createTwoFactorChallenge(
     userId: string,
   ): Promise<TwoFactorRequired> {

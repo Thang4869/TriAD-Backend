@@ -106,7 +106,7 @@ export class TwoFactorService {
     user: AuthUserResponse;
   }> {
     const userId =
-      await this.tokenService.consumeTwoFactorPreAuthToken(preAuthToken);
+      await this.tokenService.getTwoFactorPreAuthUserId(preAuthToken);
     const user = await this.authRepository.findUserById(userId);
     if (!user || !user.totpSecret || !user.is2FAEnabled) {
       throw new AuthenticationError("2FA is not enabled");
@@ -120,6 +120,12 @@ export class TwoFactorService {
     const delta = this.getTotpDelta(totpSecret, token, currentTime);
     if (delta === null) {
       throw new AuthenticationError("Invalid TOTP token");
+    }
+
+    const consumedUserId =
+      await this.tokenService.consumeTwoFactorPreAuthToken(preAuthToken);
+    if (consumedUserId !== userId) {
+      throw new AuthenticationError("Invalid pre-authentication token");
     }
 
     const matchedTimeStep = Math.floor(currentTime / 30) + delta;

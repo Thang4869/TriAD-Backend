@@ -28,6 +28,7 @@ function setup(userResult: unknown = user, accepted = true) {
     updateUser: vi.fn().mockResolvedValue(undefined),
   } as unknown as IAuthRepository;
   const tokenService = {
+    getTwoFactorPreAuthUserId: vi.fn().mockResolvedValue("user-1"),
     consumeTwoFactorPreAuthToken: vi.fn().mockResolvedValue("user-1"),
     generateTokens: vi
       .fn()
@@ -250,6 +251,7 @@ describe("TwoFactorService successful and fallback paths", () => {
       service.verifyTOTP("pre-auth", "000000"),
     ).rejects.toBeInstanceOf(AuthenticationError);
     expect(tokenStore.setIfAbsent).not.toHaveBeenCalled();
+    expect(tokenService.consumeTwoFactorPreAuthToken).not.toHaveBeenCalled();
     expect(tokenService.generateTokens).not.toHaveBeenCalled();
   });
 

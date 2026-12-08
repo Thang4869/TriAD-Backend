@@ -219,6 +219,37 @@ export class TokenService implements AccessTokenVerifierPort {
     return token;
   }
 
+  async getTwoFactorPreAuthUserId(token: string): Promise<string> {
+    let claims: PreAuthClaims;
+    try {
+      const decoded = verifyToken<unknown>(token, config.JWT_PREAUTH_SECRET, {
+        issuer: config.JWT_ISSUER,
+        audience: config.JWT_PREAUTH_AUDIENCE,
+      });
+      if (!hasPreAuthClaims(decoded)) {
+        throw new AuthenticationError("Invalid pre-authentication token");
+      }
+      claims = decoded;
+    } catch {
+      throw new AuthenticationError(
+        "Invalid or expired pre-authentication token",
+      );
+    }
+
+    let storedUserId: string | null;
+    try {
+      storedUserId = await this.tokenStore.get(
+        `auth:2fa:preauth:${claims.jti}`,
+      );
+    } catch (error) {
+      throw this.tokenStoreUnavailable("read", error);
+    }
+    if (storedUserId !== claims.sub) {
+      throw new AuthenticationError("Pre-authentication token already used");
+    }
+    return claims.sub;
+  }
+
   async consumeTwoFactorPreAuthToken(token: string): Promise<string> {
     let claims: PreAuthClaims;
 
@@ -348,9 +379,7 @@ export class TokenService implements AccessTokenVerifierPort {
           throw new AuthenticationError("Refresh token already used");
         }
 
-        await this.authRepository.revokeAllTokensInFamily(
-          tokenRecord.familyId,
-        );
+        await this.authRepository.revokeAllTokensInFamily(tokenRecord.familyId);
         throw new AuthenticationError(
           "Token has been superseded - possible theft",
         );

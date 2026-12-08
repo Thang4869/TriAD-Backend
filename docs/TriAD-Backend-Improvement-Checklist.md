@@ -1,6 +1,7 @@
 # TriAD Backend — Engineering Improvement Checklist
 
-**Cập nhật:** 2026-12-06  
+**Cập nhật:** 2026-12-08
+
 **Nguồn đối chiếu:** GitHub main, merged PRs, release v1.0.0 và tài liệu kỹ thuật hiện hành.  
 **Mục đích:** Chỉ theo dõi việc chưa hoàn thành hoặc chưa có bằng chứng nghiệm thu. Issue/PR đã đóng không được giữ như công việc đang mở.
 
@@ -10,9 +11,8 @@ Trạng thái: **[ ]** chưa hoàn thành · **[~]** đang làm/thiếu nghiệm
 
 ### P1 — Domain model và authentication
 
-- [ ] **G3 — Cart Aggregate runtime integration.** Cart aggregate hiện có invariant, defensive-copy getter và domain events, nhưng chưa được chứng minh là đường thực thi của cart application/runtime service. Quyết định rõ: tích hợp aggregate vào application service và persistence/outbox, hoặc thu hẹp phạm vi tuyên bố DDD. Bổ sung integration test qua service/API chứng minh invariant, persistence và event behavior.
-- [ ] **Google OAuth + TOTP frontend flow.** Backend OAuth callback hiện fail-closed với tài khoản bật 2FA; chưa có OAuth-specific TOTP challenge UX hoàn chỉnh trên frontend. Thiết kế callback/recovery/pre-auth flow và kiểm thử end-to-end trước khi bật công khai.
-- [ ] **Facebook OAuth identity trust.** Facebook profile mapper hiện không đánh dấu email là verified. Không hạ trust check để làm đăng nhập hoạt động. Xác minh bằng chứng ownership Meta cung cấp hoặc yêu cầu quy trình liên kết tài khoản riêng; giữ provider disabled cho đến khi có giải pháp an toàn.
+- [~] **Google OAuth + TOTP frontend flow.** Đã bổ sung nút khởi tạo OAuth, callback recovery, pre-auth challenge qua cookie HttpOnly giới hạn vào `/api/auth/verify-totp` và giao diện TOTP dùng chung. Còn cần chạy CI và acceptance trên staging với tài khoản Google đã bật 2FA.
+- [~] **Facebook OAuth identity trust.** Provider bị tắt mặc định bằng `FACEBOOK_OAUTH_ENABLED=false`. Khi được bật có chủ đích, email Facebook chưa xác minh không được auto-link; tài khoản mới phải xác minh email độc lập trước khi đăng nhập. Còn cần acceptance trên staging trước khi bật provider.
 
 ### P2 — Reliability, quality và evidence
 
@@ -36,6 +36,7 @@ Trạng thái: **[ ]** chưa hoàn thành · **[~]** đang làm/thiếu nghiệm
 - Issue #147: admin audit trail đã đóng.
 - Issue #149: release hygiene đã đóng; release v1.0.0 hiện tồn tại.
 - Issue #150: portfolio/evidence documentation đã được cập nhật qua PR #322; vẫn phân biệt static/read-only demo, isolated CI và hosted credentialed journey.
+- **G3 — Cart Aggregate runtime integration: completed.** Cart application/repository hydrates and mutates the aggregate inside the database transaction; domain events are persisted through Outbox. Integration coverage is in `tests/integration/cart.repository.test.ts`. PR #327 completed the runtime integration; PR #330 added inactive-product mutation protection.
 - OAuth 2FA callback guard, email-verification 2FA challenge handling và Cart.items defensive-copy hardening đã được commit trên main. Chi tiết implementation/tests ở BACKEND-REMAINING-ISSUES.md.
 - Các Issue/PR đã đóng khác được truy xuất từ GitHub thay vì sao chép thành việc đang mở ở checklist.
 

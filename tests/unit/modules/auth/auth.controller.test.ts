@@ -4,6 +4,7 @@ import { AuthController } from "@modules/auth/auth.controller";
 import type { AuthService } from "@modules/auth/auth.service";
 import config from "@config";
 import { readCsrfSessionId } from "@shared/utils/csrf-token";
+import { AuthenticationError } from "@shared/errors/application-error";
 
 vi.mock("@shared/utils/csrf-token", () => ({
   readCsrfSessionId: vi.fn(() => "session-1"),
@@ -124,7 +125,7 @@ describe("AuthController", () => {
     expect(service.verifyTOTP).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: "preAuthToken and token are required",
+        message: "A pre-authentication challenge and TOTP token are required",
       }),
     );
   });
@@ -418,6 +419,10 @@ describe("AuthController", () => {
     expect(readCsrfSessionId).toHaveBeenCalledWith("access-token", "access");
     expect(res.set).toHaveBeenCalledWith("Cache-Control", "no-store");
     expect(res.cookie).toHaveBeenCalledOnce();
+    expect(res.json).toHaveBeenCalledWith({
+      success: true,
+      data: { csrfToken: "csrf-token", user: { id: "user-1" } },
+    });
   });
 
   it("uses the bearer access token when renewing CSRF", async () => {
@@ -562,6 +567,59 @@ describe("AuthController", () => {
     expect(res.cookie).toHaveBeenCalledTimes(3);
   });
 
+  it("verifies OAuth TOTP using the HttpOnly challenge cookie", async () => {
+    const service = {
+      verifyTOTP: vi.fn().mockResolvedValue({
+        accessToken: "access",
+        refreshToken: "refresh",
+        user: { id: "u1" },
+      }),
+    } as unknown as AuthService;
+    const res = response();
+
+    await new AuthController(service).verifyTOTP(
+      request({
+        body: { token: "123456" },
+        cookies: { oauth2fa: "oauth-pre-auth" },
+      }),
+      res,
+      vi.fn(),
+    );
+
+    expect(service.verifyTOTP).toHaveBeenCalledWith("oauth-pre-auth", "123456");
+    expect(res.clearCookie).toHaveBeenCalledWith(
+      "oauth2fa",
+      expect.objectContaining({ path: "/api/auth/verify-totp" }),
+    );
+    expect(res.cookie).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the OAuth challenge cookie after an incorrect TOTP so the user can retry", async () => {
+    const service = {
+      verifyTOTP: vi
+        .fn()
+        .mockRejectedValue(new AuthenticationError("Invalid TOTP token")),
+    } as unknown as AuthService;
+    const res = response();
+    const next = vi.fn();
+
+    await new AuthController(service).verifyTOTP(
+      request({
+        body: { token: "000000" },
+        cookies: { oauth2fa: "oauth-pre-auth" },
+      }),
+      res,
+      next,
+    );
+
+    await vi.waitFor(() => {
+      expect(next).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "Invalid TOTP token" }),
+      );
+    });
+    expect(res.clearCookie).not.toHaveBeenCalled();
+  });
+
   it("redirects successful Google and Facebook OAuth callbacks", async () => {
     const service = {} as AuthService;
     const user = {
@@ -574,10 +632,59 @@ describe("AuthController", () => {
     await controller.googleCallback(request({ user }), googleResponse);
     await controller.facebookCallback(request({ user }), facebookResponse);
 
-    expect(googleResponse.redirect).toHaveBeenCalledWith(config.FRONTEND_URL);
-    expect(facebookResponse.redirect).toHaveBeenCalledWith(config.FRONTEND_URL);
+    expect(googleResponse.redirect).toHaveBeenCalledWith(
+      expect.stringContaining("#oauth=success"),
+    );
+    expect(facebookResponse.redirect).toHaveBeenCalledWith(
+      expect.stringContaining("#oauth=success"),
+    );
     expect(googleResponse.cookie).toHaveBeenCalledTimes(3);
     expect(facebookResponse.cookie).toHaveBeenCalledTimes(3);
+  });
+
+  it("redirects unverified OAuth identities to the email-verification message", async () => {
+    const res = response();
+    await new AuthController({} as AuthService).facebookCallback(
+      request({ user: { emailVerificationRequired: true } }),
+      res,
+    );
+
+    expect(res.clearCookie).toHaveBeenCalledWith(
+      "oauth2fa",
+      expect.objectContaining({ path: "/api/auth/verify-totp" }),
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      expect.stringContaining("error=email_verification_required"),
+    );
+    expect(res.cookie).not.toHaveBeenCalled();
+  });
+
+  it("sets a scoped HttpOnly challenge cookie for OAuth accounts with 2FA", async () => {
+    const res = response();
+    await new AuthController({} as AuthService).googleCallback(
+      request({
+        user: {
+          twoFactor: {
+            requires2FA: true,
+            preAuthToken: "oauth-pre-auth",
+          },
+        },
+      }),
+      res,
+    );
+
+    expect(res.cookie).toHaveBeenCalledWith(
+      "oauth2fa",
+      "oauth-pre-auth",
+      expect.objectContaining({
+        httpOnly: true,
+        path: "/api/auth/verify-totp",
+        maxAge: 5 * 60 * 1000,
+      }),
+    );
+    expect(res.redirect).toHaveBeenCalledWith(
+      expect.stringContaining("#oauth2fa=1&provider=google"),
+    );
   });
 
   it("rejects malformed OAuth token payloads without setting auth cookies", async () => {

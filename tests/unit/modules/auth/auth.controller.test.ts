@@ -683,7 +683,7 @@ describe("AuthController", () => {
       }),
     );
     expect(res.redirect).toHaveBeenCalledWith(
-      expect.stringContaining("#oauth2fa=1&provider=google"),
+      expect.stringContaining("#oauth2fa=oauth-pre-auth&provider=google"),
     );
   });
 

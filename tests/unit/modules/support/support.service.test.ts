@@ -18,6 +18,8 @@ const { prismaMock, txMock } = vi.hoisted(() => {
 
 vi.mock("@core/database/prisma", () => ({ default: prismaMock }));
 
+const createService = () => new SupportService({ client: prismaMock } as never);
+
 import { SupportService } from "@modules/support/support.service";
 
 const hash = (value: string) =>
@@ -40,7 +42,7 @@ describe("SupportService public ticket access and account recovery", () => {
         createdAt: new Date(),
       }),
     );
-    const result = await new SupportService().create({
+    const result = await createService().create({
       name: "Test User",
       email: "test@example.com",
       type: "OTHER",
@@ -62,13 +64,13 @@ describe("SupportService public ticket access and account recovery", () => {
       messages: [],
     });
     await expect(
-      new SupportService().lookup("SUP-2026-ABCD1234", accessToken),
+      createService().lookup("SUP-2026-ABCD1234", accessToken),
     ).resolves.toMatchObject({
       ticketNumber: "SUP-2026-ABCD1234",
       messages: [],
     });
     await expect(
-      new SupportService().lookup("SUP-2026-ABCD1234", "b".repeat(43)),
+      createService().lookup("SUP-2026-ABCD1234", "b".repeat(43)),
     ).rejects.toThrow("Support request not found");
   });
 
@@ -79,9 +81,9 @@ describe("SupportService public ticket access and account recovery", () => {
       status: "IN_PROGRESS",
       relatedEmail: "user@example.com",
     });
-    await expect(
-      new SupportService().restoreAccount("ticket-1"),
-    ).rejects.toThrow("approved account-recovery request");
+    await expect(createService().restoreAccount("ticket-1")).rejects.toThrow(
+      "approved account-recovery request",
+    );
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
@@ -109,7 +111,7 @@ describe("SupportService public ticket access and account recovery", () => {
       status: "RESOLVED",
     });
 
-    const result = await new SupportService().restoreAccount("ticket-1");
+    const result = await createService().restoreAccount("ticket-1");
     expect(result.user.deletedAt).toBeNull();
     expect(txMock.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -146,7 +148,7 @@ describe("SupportService public ticket access and account recovery", () => {
     });
     txMock.refreshToken.deleteMany.mockResolvedValue({ count: 1 });
     await expect(
-      new SupportService().setAgentAccess("agent@example.com", true),
+      createService().setAgentAccess("agent@example.com", true),
     ).resolves.toMatchObject({ role: "SUPPORT" });
     expect(txMock.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -171,7 +173,7 @@ describe("SupportService public ticket access and account recovery", () => {
       isSuspended: false,
     });
     await expect(
-      new SupportService().setAgentAccess("agent@example.com", true),
+      createService().setAgentAccess("agent@example.com", true),
     ).rejects.toThrow("locked or deleted");
     expect(txMock.user.update).not.toHaveBeenCalled();
   });

@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import prisma from "@core/database/prisma";
+import type { SupportRepository } from "@modules/support/application/ports/support.repository.port";
 import {
   ConflictError,
   ResourceNotFoundError,
@@ -20,6 +20,7 @@ const hashToken = (value: string) =>
   crypto.createHash("sha256").update(value).digest("hex");
 
 export class SupportService {
+  constructor(private readonly repository: SupportRepository) {}
   async create(input: {
     name: string;
     email: string;
@@ -32,7 +33,7 @@ export class SupportService {
   }) {
     const accessToken = crypto.randomBytes(32).toString("base64url");
     const ticketNumber = `SUP-${new Date().getFullYear()}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
-    const ticket = await prisma.supportTicket.create({
+    const ticket = await this.repository.client.supportTicket.create({
       data: {
         ticketNumber,
         requesterName: input.name.trim(),
@@ -57,7 +58,7 @@ export class SupportService {
   }
 
   async lookup(ticketNumber: string, accessToken: string) {
-    const ticket = await prisma.supportTicket.findUnique({
+    const ticket = await this.repository.client.supportTicket.findUnique({
       where: { ticketNumber: ticketNumber.trim().toUpperCase() },
       include: {
         messages: {
@@ -74,7 +75,7 @@ export class SupportService {
   }
 
   async publicReply(ticketNumber: string, accessToken: string, body: string) {
-    const ticket = await prisma.supportTicket.findUnique({
+    const ticket = await this.repository.client.supportTicket.findUnique({
       where: { ticketNumber: ticketNumber.trim().toUpperCase() },
       select: {
         id: true,
@@ -87,14 +88,14 @@ export class SupportService {
       throw new ResourceNotFoundError("Support request not found");
     if (["CLOSED", "RESOLVED", "REJECTED"].includes(ticket.status))
       throw new ConflictError("This support request is closed");
-    await prisma.supportTicketMessage.create({
+    await this.repository.client.supportTicketMessage.create({
       data: {
         ticketId: ticket.id,
         authorName: ticket.requesterName,
         body: body.trim(),
       },
     });
-    await prisma.supportTicket.update({
+    await this.repository.client.supportTicket.update({
       where: { id: ticket.id },
       data: { status: "OPEN" },
     });
@@ -103,9 +104,9 @@ export class SupportService {
 
   list(page: number, limit: number, status?: SupportTicketStatus) {
     const where = status ? { status } : {};
-    return prisma
+    return this.repository.client
       .$transaction([
-        prisma.supportTicket.findMany({
+        this.repository.client.supportTicket.findMany({
           where,
           orderBy: { createdAt: "desc" },
           skip: (page - 1) * limit,
@@ -122,7 +123,7 @@ export class SupportService {
             assignedToId: true,
           },
         }),
-        prisma.supportTicket.count({ where }),
+        this.repository.client.supportTicket.count({ where }),
       ])
       .then(([tickets, total]) => ({
         tickets,
@@ -134,7 +135,7 @@ export class SupportService {
   }
 
   async get(id: string) {
-    const ticket = await prisma.supportTicket.findUnique({
+    const ticket = await this.repository.client.supportTicket.findUnique({
       where: { id },
       include: { messages: { orderBy: { createdAt: "asc" } } },
     });
@@ -151,7 +152,7 @@ export class SupportService {
     isInternal: boolean,
   ) {
     await this.get(id);
-    await prisma.supportTicketMessage.create({
+    await this.repository.client.supportTicketMessage.create({
       data: {
         ticketId: id,
         authorId,
@@ -170,7 +171,7 @@ export class SupportService {
   ) {
     await this.get(id);
     if (assignedToId) {
-      const assignee = await prisma.user.findUnique({
+      const assignee = await this.repository.client.user.findUnique({
         where: { id: assignedToId },
         select: { role: true, deletedAt: true, isSuspended: true },
       });
@@ -184,7 +185,7 @@ export class SupportService {
           "Assignee must be an active support agent or administrator",
         );
     }
-    return prisma.supportTicket.update({
+    return this.repository.client.supportTicket.update({
       where: { id },
       data: { status, ...(assignedToId ? { assignedToId } : {}) },
       select: {
@@ -198,7 +199,9 @@ export class SupportService {
   }
 
   async restoreAccount(id: string) {
-    const ticket = await prisma.supportTicket.findUnique({ where: { id } });
+    const ticket = await this.repository.client.supportTicket.findUnique({
+      where: { id },
+    });
     if (
       !ticket ||
       ticket.type !== "ACCOUNT_RECOVERY" ||
@@ -208,7 +211,7 @@ export class SupportService {
       throw new ConflictError(
         "An approved account-recovery request is required",
       );
-    return prisma.$transaction(async (tx) => {
+    return this.repository.client.$transaction(async (tx) => {
       const user = await tx.user.findUnique({
         where: { email: ticket.relatedEmail! },
       });
@@ -233,7 +236,7 @@ export class SupportService {
   }
 
   async setAgentAccess(email: string, enabled: boolean) {
-    const user = await prisma.user.findUnique({
+    const user = await this.repository.client.user.findUnique({
       where: { email: email.trim().toLowerCase() },
       select: {
         id: true,
@@ -253,7 +256,7 @@ export class SupportService {
       throw new ConflictError("User role cannot be changed to support");
     if (!enabled && user.role !== "SUPPORT")
       throw new ConflictError("User is not a support agent");
-    return prisma.$transaction(async (tx) => {
+    return this.repository.client.$transaction(async (tx) => {
       const updated = await tx.user.update({
         where: { id: user.id },
         data: {

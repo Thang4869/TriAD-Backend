@@ -256,15 +256,17 @@ for (const exitCode of [0, 1]) {
         },
       );
       assert.equal(child.status, exitCode);
-      assert.match(
-        child.stdout,
-        /MIGRATION_HOST=ep-triad\\.c-2\\.ap-southeast-1\\.aws\\.neon\\.tech/,
+      assert.ok(
+        child.stdout.includes(
+          "MIGRATION_HOST=ep-triad.c-2.ap-southeast-1.aws.neon.tech",
+        ),
       );
       assert.doesNotMatch(child.stdout, /triad:secret/);
       if (exitCode === 0) {
-        assert.match(
-          child.stdout,
-          /APP_HOST=ep-triad-pooler\\.c-2\\.ap-southeast-1\\.aws\\.neon\\.tech/,
+        assert.ok(
+          child.stdout.includes(
+            "APP_HOST=ep-triad-pooler.c-2.ap-southeast-1.aws.neon.tech",
+          ),
         );
       } else {
         assert.doesNotMatch(child.stdout, /APP_HOST/);

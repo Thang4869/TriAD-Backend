@@ -63,6 +63,7 @@ export const processEmail = async (job: { data: EmailJobData }) => {
     }
     verifyUrl = escapeHtml(data.verifyUrl);
   }
+
   let html = `<h1>${safeSubject}</h1><p>Hello ${name}</p>`;
   if (template === "welcome") {
     html = `<h1>Welcome to TriAD!</h1><p>Hi ${name}, thanks for joining!</p>`;
@@ -76,6 +77,16 @@ export const processEmail = async (job: { data: EmailJobData }) => {
       <p><a href="${verifyUrl}" target="_blank">Verify my email</a></p>
       <p>If the button doesn't work, copy and paste this URL into your browser:</p>
       <p>${verifyUrl}</p>
+    `;
+  } else if (template === "support-ticket-created") {
+    const ticketNumber = escapeHtml(data?.ticketNumber);
+    html = `
+      <h1>TriAD đã tiếp nhận yêu cầu hỗ trợ</h1>
+      <p>Xin chào ${name},</p>
+      <p>Yêu cầu hỗ trợ của bạn đã được tạo thành công.</p>
+      <p><strong>Mã phiếu:</strong> ${ticketNumber}</p>
+      <p>Hãy dùng mã phiếu cùng mã truy cập bí mật được hiển thị một lần trên trang tạo phiếu để tra cứu tiến độ.</p>
+      <p>Vì lý do bảo mật, email này không chứa mã truy cập bí mật.</p>
     `;
   }
 

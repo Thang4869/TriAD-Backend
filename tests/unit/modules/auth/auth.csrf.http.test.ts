@@ -76,7 +76,15 @@ describe("CSRF issuance and authenticated write HTTP boundary", () => {
       .send({ email: "fixture@example.invalid", password: "fixture" });
 
     expect(response.status).toBe(200);
-    expect(response.get("Set-Cookie")).toBeUndefined();
+    const cookies = response.get("Set-Cookie") ?? [];
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toContain("oauth2fa=disposable-preauth-fixture;");
+    expect(cookies[0]).toContain("Max-Age=300");
+    expect(cookies[0]).toContain("Path=/api/auth/verify-totp");
+    expect(cookies[0]).toContain("HttpOnly");
+    expect(cookies[0]).toContain("SameSite=");
+    expect(cookies[0]).not.toContain("accessToken=");
+    expect(cookies[0]).not.toContain("refreshToken=");
     expect(response.body.data.requires2FA).toBe(true);
     expect(response.body.data).not.toHaveProperty("csrfToken");
     expect(response.body.data).not.toHaveProperty("accessToken");

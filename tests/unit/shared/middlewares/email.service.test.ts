@@ -68,6 +68,26 @@ describe("EmailService", () => {
     }, 10000);
   });
 
+  describe("sendSupportTicketCreated", () => {
+    it("queues a support confirmation email without including the secret access token", async () => {
+      const queue = createEmailQueue();
+      const service = new EmailService(queue);
+      await service.sendSupportTicketCreated(
+        { email: "a@test.com", name: "A" },
+        { ticketNumber: "SUP-2026-ABCD1234" },
+        "support-ticket-created-ticket-1",
+      );
+      expect(queue.enqueue).toHaveBeenCalledWith(
+        "support-ticket-created",
+        expect.objectContaining({
+          to: "a@test.com",
+          template: "support-ticket-created",
+          data: { name: "A", ticketNumber: "SUP-2026-ABCD1234" },
+        }),
+        { idempotencyKey: "support-ticket-created-ticket-1" },
+      );
+    });
+  });
   describe("sendVerificationEmail", () => {
     it("forwards stable idempotency key for durable outbox delivery", async () => {
       const queue = createEmailQueue();

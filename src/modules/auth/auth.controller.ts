@@ -93,6 +93,12 @@ export class AuthController {
     if (!token) throw new ValidationError("Verification token is required");
     const result = await this.service.verifyEmail(token);
     if (is2FAResult(result)) {
+      res.set("Cache-Control", "no-store");
+      res.cookie(
+        OAUTH_2FA_COOKIE,
+        result.preAuthToken,
+        cookieOptions(5 * 60 * 1000, OAUTH_2FA_COOKIE_PATH),
+      );
       sendSuccess(res, {
         requires2FA: true,
         preAuthToken: result.preAuthToken,
@@ -123,6 +129,12 @@ export class AuthController {
     const result = await this.service.login(email, password);
 
     if (is2FAResult(result)) {
+      res.set("Cache-Control", "no-store");
+      res.cookie(
+        OAUTH_2FA_COOKIE,
+        result.preAuthToken,
+        cookieOptions(5 * 60 * 1000, OAUTH_2FA_COOKIE_PATH),
+      );
       sendSuccess(res, {
         requires2FA: true,
         preAuthToken: result.preAuthToken,

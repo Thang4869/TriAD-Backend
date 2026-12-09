@@ -292,7 +292,7 @@ export class AuthController {
         );
         const redirectUrl = new URL(config.FRONTEND_URL);
         redirectUrl.hash = new URLSearchParams({
-          oauth2fa: result.twoFactor.preAuthToken,
+          oauth2fa: "1",
           provider,
         }).toString();
         res.redirect(redirectUrl.toString());

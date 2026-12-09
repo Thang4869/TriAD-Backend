@@ -3,12 +3,12 @@ set -eu
 
 # The default production Docker command never runs migrations automatically.
 # This entrypoint is only for the isolated staging stack in render.yaml.
-if [ "\${TRIAD_DEPLOYMENT_ENV:-}" != "staging" ]; then
+if [ "${TRIAD_DEPLOYMENT_ENV:-}" != "staging" ]; then
   echo "Refusing staging startup: TRIAD_DEPLOYMENT_ENV must be staging" >&2
   exit 1
 fi
 
-case "\${TRIAD_SEED_STAGING_CATALOG:-false}" in
+case "${TRIAD_SEED_STAGING_CATALOG:-false}" in
   true|false) ;;
   *)
     echo "Refusing staging startup: TRIAD_SEED_STAGING_CATALOG must be true or false" >&2
@@ -16,7 +16,7 @@ case "\${TRIAD_SEED_STAGING_CATALOG:-false}" in
     ;;
 esac
 
-: "\${DATABASE_URL:?Refusing staging startup: DATABASE_URL is required}"
+: "${DATABASE_URL:?Refusing staging startup: DATABASE_URL is required}"
 
 # Prisma migrations require a direct PostgreSQL session for advisory locks.
 # Keep the pooled URL for the application, but strip Neon's -pooler hostname
@@ -31,7 +31,7 @@ MIGRATION_DATABASE_URL="$(
 DATABASE_URL="$MIGRATION_DATABASE_URL" ./node_modules/.bin/prisma migrate deploy
 unset MIGRATION_DATABASE_URL
 
-if [ "\${TRIAD_SEED_STAGING_CATALOG:-false}" = "true" ]; then
+if [ "${TRIAD_SEED_STAGING_CATALOG:-false}" = "true" ]; then
   node scripts/seed-staging-catalog.cjs
 fi
 exec node dist/server.js

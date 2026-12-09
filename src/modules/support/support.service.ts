@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import type { EmailService } from "@shared/services/email.service";
 import type { SupportRepository } from "@modules/support/application/ports/support.repository.port";
 import {
   ConflictError,
@@ -20,7 +21,13 @@ const hashToken = (value: string) =>
   crypto.createHash("sha256").update(value).digest("hex");
 
 export class SupportService {
-  constructor(private readonly repository: SupportRepository) {}
+  constructor(
+    private readonly repository: SupportRepository,
+    private readonly emailService: Pick<
+      EmailService,
+      "sendSupportTicketCreated"
+    >,
+  ) {}
   async create(input: {
     name: string;
     email: string;
@@ -54,7 +61,18 @@ export class SupportService {
       },
       select: { id: true, ticketNumber: true, status: true, createdAt: true },
     });
-    return { ...ticket, accessToken };
+    let emailSent = false;
+    try {
+      await this.emailService.sendSupportTicketCreated(
+        { email: input.email.trim().toLowerCase(), name: input.name.trim() },
+        { ticketNumber },
+        `support-ticket-created-${ticket.id}`,
+      );
+      emailSent = true;
+    } catch {
+      // Ticket creation remains successful when the email queue is temporarily unavailable.
+    }
+    return { ...ticket, accessToken, emailSent };
   }
 
   async lookup(ticketNumber: string, accessToken: string) {

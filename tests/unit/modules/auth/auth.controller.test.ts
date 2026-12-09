@@ -56,7 +56,7 @@ describe("AuthController", () => {
     });
   });
 
-  it("login returns pre-auth challenge without issuing auth cookies", async () => {
+  it("login returns a pre-auth challenge and sets a short-lived HttpOnly fallback cookie", async () => {
     const service = {
       login: vi.fn().mockResolvedValue({
         requires2FA: true,
@@ -74,7 +74,20 @@ describe("AuthController", () => {
       success: true,
       data: { requires2FA: true, preAuthToken: "pre", message: "Verify" },
     });
-    expect(res.cookie).not.toHaveBeenCalled();
+    expect(res.cookie).toHaveBeenCalledWith(
+      "oauth2fa",
+      "pre",
+      expect.objectContaining({
+        httpOnly: true,
+        path: "/api/auth/verify-totp",
+        maxAge: 5 * 60 * 1000,
+      }),
+    );
+    expect(res.cookie).not.toHaveBeenCalledWith(
+      "accessToken",
+      expect.anything(),
+      expect.anything(),
+    );
   });
 
   it("rejects an unexpected login service result", async () => {
@@ -191,7 +204,14 @@ describe("AuthController", () => {
         message: "2FA required",
       },
     });
-    expect(res.cookie).not.toHaveBeenCalled();
+    expect(res.cookie).toHaveBeenCalledWith(
+      "oauth2fa",
+      "pre-auth",
+      expect.objectContaining({
+        httpOnly: true,
+        path: "/api/auth/verify-totp",
+      }),
+    );
   });
 
   it("rejects email verification without a token", async () => {

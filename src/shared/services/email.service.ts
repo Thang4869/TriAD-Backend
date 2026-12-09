@@ -15,9 +15,7 @@ export class EmailService {
   private readonly enqueue: (
     jobName: string,
     payload: Record<string, unknown>,
-    options?: {
-      idempotencyKey?: string;
-    },
+    options?: { idempotencyKey?: string },
   ) => Promise<void>;
 
   constructor(private readonly emailQueue: EmailQueuePort) {
@@ -25,9 +23,7 @@ export class EmailService {
       (
         jobName: string,
         payload: Record<string, unknown>,
-        options?: {
-          idempotencyKey?: string;
-        },
+        options?: { idempotencyKey?: string },
       ) => this.emailQueue.enqueue(jobName, payload, options),
       {
         name: "email-queue-enqueue",
@@ -80,6 +76,26 @@ export class EmailService {
     );
   }
 
+  async sendSupportTicketCreated(
+    user: { email: string; name: string },
+    ticket: { ticketNumber: string },
+    idempotencyKey: string,
+  ): Promise<void> {
+    await this.enqueueWithRetry(
+      "support-ticket-created",
+      {
+        to: user.email,
+        subject: `TriAD đã tiếp nhận phiếu hỗ trợ ${ticket.ticketNumber}`,
+        template: "support-ticket-created",
+        data: {
+          name: user.name,
+          ticketNumber: ticket.ticketNumber,
+        },
+      },
+      idempotencyKey,
+    );
+  }
+
   private async enqueueWithRetry(
     jobName: string,
     payload: Record<string, unknown>,
@@ -87,10 +103,7 @@ export class EmailService {
   ): Promise<void> {
     try {
       await withRetry(
-        () =>
-          this.enqueue(jobName, payload, {
-            idempotencyKey,
-          }),
+        () => this.enqueue(jobName, payload, { idempotencyKey }),
         {
           retries: 2,
           minTimeout: 100,
@@ -98,9 +111,7 @@ export class EmailService {
         },
       );
 
-      logger.info(`Email job '${jobName}' enqueued`, {
-        to: payload.to,
-      });
+      logger.info(`Email job '${jobName}' enqueued`, { to: payload.to });
     } catch (err) {
       logger.error(`Failed to enqueue email job '${jobName}'`, {
         to: payload.to,

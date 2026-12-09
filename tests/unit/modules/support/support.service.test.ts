@@ -19,7 +19,11 @@ const { prismaMock, txMock } = vi.hoisted(() => {
 
 vi.mock("@core/database/prisma", () => ({ default: prismaMock }));
 
-const createService = () => new SupportService({ client: prismaMock } as never);
+const emailServiceMock = {
+  sendSupportTicketCreated: vi.fn().mockResolvedValue(undefined),
+};
+const createService = () =>
+  new SupportService({ client: prismaMock } as never, emailServiceMock);
 
 import { SupportService } from "@modules/support/support.service";
 
@@ -29,6 +33,7 @@ const hash = (value: string) =>
 describe("SupportService public ticket access and account recovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    emailServiceMock.sendSupportTicketCreated.mockResolvedValue(undefined);
     prismaMock.$transaction.mockImplementation(
       (callback: (tx: typeof txMock) => unknown) => callback(txMock),
     );
@@ -52,8 +57,37 @@ describe("SupportService public ticket access and account recovery", () => {
     expect(stored.accessTokenHash).toBe(hash(result.accessToken));
     expect(stored.accessTokenHash).not.toBe(result.accessToken);
     expect(result.accessToken).toHaveLength(43);
+    expect(result.emailSent).toBe(true);
+    expect(emailServiceMock.sendSupportTicketCreated).toHaveBeenCalledWith(
+      { email: "test@example.com", name: "Test User" },
+      { ticketNumber: result.ticketNumber },
+      "support-ticket-created-ticket-1",
+    );
   });
 
+  it("keeps the ticket created when the confirmation email queue is unavailable", async () => {
+    prismaMock.supportTicket.create.mockResolvedValue({
+      id: "ticket-2",
+      ticketNumber: "SUP-2026-EMAIL123",
+      status: "OPEN",
+      createdAt: new Date(),
+    });
+    emailServiceMock.sendSupportTicketCreated.mockRejectedValueOnce(
+      new Error("queue unavailable"),
+    );
+
+    const result = await createService().create({
+      name: "Test User",
+      email: "test@example.com",
+      type: "OTHER",
+      subject: "Need account help",
+      description: "I need help with an account issue.",
+    });
+
+    expect(result.ticketNumber).toBe("SUP-2026-EMAIL123");
+    expect(result.emailSent).toBe(false);
+    expect(result.accessToken).toHaveLength(43);
+  });
   it("returns public ticket data only when the secret access token matches", async () => {
     const accessToken = "a".repeat(43);
     prismaMock.supportTicket.findUnique.mockResolvedValue({

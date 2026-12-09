@@ -9,7 +9,10 @@ export function registerSupportModule(container: Container): void {
     TOKENS.SupportController,
     (c) =>
       new SupportController(
-        new SupportService(new PrismaSupportRepository()),
+        new SupportService(
+          new PrismaSupportRepository(),
+          c.resolve(TOKENS.EmailService),
+        ),
         c.resolve(TOKENS.AuditService),
       ),
     Lifetime.Transient,

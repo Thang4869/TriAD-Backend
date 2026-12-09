@@ -86,18 +86,32 @@ export class SupportService {
     });
     if (!ticket || !this.matchesToken(ticket.accessTokenHash, accessToken))
       throw new ResourceNotFoundError("Support request not found");
-    if (["CLOSED", "RESOLVED", "REJECTED"].includes(ticket.status))
+    const terminalStatuses: SupportTicketStatus[] = [
+      "CLOSED",
+      "RESOLVED",
+      "REJECTED",
+    ];
+    if (terminalStatuses.includes(ticket.status))
       throw new ConflictError("This support request is closed");
-    await this.repository.client.supportTicketMessage.create({
-      data: {
-        ticketId: ticket.id,
-        authorName: ticket.requesterName,
-        body: body.trim(),
-      },
-    });
-    await this.repository.client.supportTicket.update({
-      where: { id: ticket.id },
-      data: { status: "OPEN" },
+
+    await this.repository.client.$transaction(async (tx) => {
+      const reopened = await tx.supportTicket.updateMany({
+        where: {
+          id: ticket.id,
+          status: { notIn: [...terminalStatuses] },
+        },
+        data: { status: "OPEN" },
+      });
+      if (reopened.count !== 1)
+        throw new ConflictError("This support request is closed");
+
+      await tx.supportTicketMessage.create({
+        data: {
+          ticketId: ticket.id,
+          authorName: ticket.requesterName,
+          body: body.trim(),
+        },
+      });
     });
     return { ticketNumber };
   }

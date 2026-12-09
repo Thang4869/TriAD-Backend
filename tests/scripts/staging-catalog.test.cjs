@@ -195,7 +195,12 @@ for (const scenario of [
         path.join(root, "scripts", "seed-staging-catalog.cjs"),
         `console.log('SEED'); process.exitCode = ${scenario.seed};\n`,
       );
-      const env = { ...process.env, TRIAD_DEPLOYMENT_ENV: "staging" };
+      const env = {
+        ...process.env,
+        TRIAD_DEPLOYMENT_ENV: "staging",
+        DATABASE_URL:
+          "postgresql://triad:secret@localhost:5432/triad_staging?sslmode=require",
+      };
       delete env.TRIAD_SEED_STAGING_CATALOG;
       if (scenario.flag !== undefined)
         env.TRIAD_SEED_STAGING_CATALOG = scenario.flag;

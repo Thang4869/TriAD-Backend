@@ -41,13 +41,16 @@ export const csrfProtection = (
     route === "/api/auth/login" ||
     route === "/api/auth/register" ||
     route === "/api/auth/resend-verification" ||
-    route === "/api/auth/verify-totp";
+    route === "/api/auth/verify-totp" ||
+    route === "/api/support/tickets" ||
+    route === "/api/support/tickets/lookup" ||
+    route === "/api/support/tickets/reply";
   const relyingOnCookie = Boolean(
     req.cookies?.accessToken || req.cookies?.refreshToken,
   );
 
   if (publicWriteRoute) {
-    // These endpoints establish identity before a session-bound token exists.
+    // Public JSON writes are intentionally not cookie-authenticated. Support tickets use a one-time secret token instead.
     // JSON forces cross-origin browser fetches through the strict CORS preflight;
     // HTML forms and text/plain must never establish an authenticated session.
     const contentType = req.headers["content-type"]

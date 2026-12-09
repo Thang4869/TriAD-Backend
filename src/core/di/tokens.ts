@@ -59,6 +59,7 @@ import type { AuditRepository } from "@modules/admin/audit/application/audit.rep
 import type { AuditService } from "@modules/admin/audit/application/audit.service";
 import type { AuditController } from "@modules/admin/audit/audit.controller";
 import type { AdminUsersController } from "@modules/admin/users/admin-users.controller";
+import type { SupportController } from "@modules/support/support.controller";
 import { TokenService } from "@/modules/auth/services/token.service";
 import { TwoFactorService } from "@/modules/auth/services/two-factor.service";
 import { StockReservationService } from "@/modules/checkout/services/stock-reservation.service";
@@ -132,6 +133,8 @@ export const TOKENS = {
   AdminUsersController: createToken<AdminUsersController>(
     "AdminUsersController",
   ),
+
+  SupportController: createToken<SupportController>("SupportController"),
 
   // Domain event handlers
   ProjectionHandler: createToken<ProjectionHandler>("ProjectionHandler"),

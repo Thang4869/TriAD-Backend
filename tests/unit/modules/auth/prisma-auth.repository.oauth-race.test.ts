@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
-import { OAuthIdentityConflictError, OAuthIdentityUntrustedError } from "@modules/auth/application/errors/oauth-identity.errors";
+import {
+  OAuthIdentityConflictError,
+  OAuthIdentityUntrustedError,
+  OAuthAccountDeletedError,
+} from "@modules/auth/application/errors/oauth-identity.errors";
 
 const { prismaMock, txMock } = vi.hoisted(() => {
   const txMock = {
@@ -141,5 +145,28 @@ describe("PrismaAuthRepository OAuth unique-conflict recovery", () => {
     ).rejects.toBe(originalError);
 
     expect(prismaMock.oAuthAccount.findUnique).not.toHaveBeenCalled();
+  });
+  it("rejects Google OAuth when the matching email belongs to a soft-deleted account", async () => {
+    txMock.oAuthAccount.findUnique.mockResolvedValueOnce(null);
+    txMock.user.findUnique.mockResolvedValueOnce({
+      ...user,
+      deletedAt: new Date(),
+    });
+    await expect(
+      new PrismaAuthRepository().resolveOAuthIdentity(identity),
+    ).rejects.toBeInstanceOf(OAuthAccountDeletedError);
+    expect(txMock.user.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a raced Google email collision when the existing account is soft-deleted", async () => {
+    prismaMock.$transaction.mockRejectedValueOnce(uniqueConflict());
+    prismaMock.oAuthAccount.findUnique.mockResolvedValueOnce(null);
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      ...user,
+      deletedAt: new Date(),
+    });
+    await expect(
+      new PrismaAuthRepository().resolveOAuthIdentity(identity),
+    ).rejects.toBeInstanceOf(OAuthAccountDeletedError);
   });
 });

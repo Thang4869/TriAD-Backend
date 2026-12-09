@@ -28,6 +28,10 @@ import { wishlistRoutes } from "@modules/wishlist/wishlist.routes";
 import { dashboardRoutes } from "@modules/admin/dashboard/dashboard.routes";
 import { auditRoutes } from "@modules/admin/audit/audit.routes";
 import { adminUsersRoutes } from "@modules/admin/users/admin-users.routes";
+import {
+  publicSupportRoutes,
+  staffSupportRoutes,
+} from "@modules/support/support.routes";
 
 import { composeHealthRoutes } from "@/composition/create-health-routes";
 import { metricsMiddleware } from "@core/metrics/metrics.middleware";
@@ -141,6 +145,8 @@ app.use("/api/wishlist", authMiddleware, wishlistRoutes);
 app.use("/api/admin/dashboard", dashboardRoutes);
 app.use("/api/admin/audit-logs", auditRoutes);
 app.use("/api/admin/users", adminUsersRoutes);
+app.use("/api/support", publicSupportRoutes);
+app.use("/api/admin/support", staffSupportRoutes);
 app.use("/health", composeHealthRoutes());
 if (!config.isProduction) {
   app.use("/metrics", metricsRoutes);

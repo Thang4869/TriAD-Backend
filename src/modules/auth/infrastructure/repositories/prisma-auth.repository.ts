@@ -23,6 +23,7 @@ import type {
 import {
   OAuthIdentityConflictError,
   OAuthIdentityUntrustedError,
+  OAuthAccountDeletedError,
 } from "../../application/errors/oauth-identity.errors";
 import { persistEvents } from "@core/outbox/persist-domain-events";
 import { UserRegisteredEvent } from "@shared/domain/events/user-events";
@@ -110,6 +111,7 @@ export class PrismaAuthRepository
         });
         if (existing) {
           if (!data.emailVerified) throw new OAuthIdentityUntrustedError();
+          if (existing.deletedAt) throw new OAuthAccountDeletedError();
           throw new OAuthIdentityConflictError();
         }
 
@@ -160,6 +162,7 @@ export class PrismaAuthRepository
       });
       if (existing) {
         if (!data.emailVerified) throw new OAuthIdentityUntrustedError();
+        if (existing.deletedAt) throw new OAuthAccountDeletedError();
         throw new OAuthIdentityConflictError();
       }
 

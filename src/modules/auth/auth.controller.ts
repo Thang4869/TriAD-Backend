@@ -35,12 +35,16 @@ const OAuthCallbackUserSchema = z
       })
       .optional(),
     emailVerificationRequired: z.literal(true).optional(),
+    accountRecoveryRequired: z.literal(true).optional(),
   })
   .refine(
     (value) =>
-      [value.tokens, value.twoFactor, value.emailVerificationRequired].filter(
-        Boolean,
-      ).length === 1,
+      [
+        value.tokens,
+        value.twoFactor,
+        value.emailVerificationRequired,
+        value.accountRecoveryRequired,
+      ].filter(Boolean).length === 1,
   );
 
 const OAUTH_2FA_COOKIE = "oauth2fa";
@@ -263,6 +267,12 @@ export class AuthController {
   ) {
     try {
       const result = OAuthCallbackUserSchema.parse(req.user);
+      if (result.accountRecoveryRequired) {
+        const redirectUrl = new URL(config.FRONTEND_URL);
+        redirectUrl.searchParams.set("error", "account_recovery_required");
+        res.redirect(redirectUrl.toString());
+        return;
+      }
       if (result.emailVerificationRequired) {
         res.clearCookie(
           OAUTH_2FA_COOKIE,

@@ -8,28 +8,30 @@ datasource db {
 }
 
 model User {
-  id            String         @id @default(cuid())
-  email         String         @unique
-  password      String?
-  firstName     String
-  lastName      String
-  phone         String?
-  role          Role           @default(USER)
-  isVerified    Boolean        @default(false)
-  is2FAEnabled  Boolean        @default(false)
-  isSuspended   Boolean        @default(false)
-  deletedAt     DateTime?
-  tokenVersion  Int            @default(0)
-  totpSecret    String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  cart          Cart?
-  notifications Notification[]
-  orders        Order[]
-  refreshTokens RefreshToken[]
-  reviews       Review[]
-  wishlistItems WishlistItem[]
-  oauthAccounts OAuthAccount[]
+  id                     String                 @id @default(cuid())
+  email                  String                 @unique
+  password               String?
+  firstName              String
+  lastName               String
+  phone                  String?
+  role                   Role                   @default(USER)
+  isVerified             Boolean                @default(false)
+  is2FAEnabled           Boolean                @default(false)
+  isSuspended            Boolean                @default(false)
+  deletedAt              DateTime?
+  tokenVersion           Int                    @default(0)
+  totpSecret             String?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  cart                   Cart?
+  notifications          Notification[]
+  orders                 Order[]
+  refreshTokens          RefreshToken[]
+  reviews                Review[]
+  wishlistItems          WishlistItem[]
+  oauthAccounts          OAuthAccount[]
+  supportAssignedTickets SupportTicket[]        @relation("SupportAssignee")
+  supportMessages        SupportTicketMessage[] @relation("SupportMessageAuthor")
 
   @@index([isSuspended, deletedAt, createdAt])
   @@map("users")
@@ -354,6 +356,7 @@ model AdminDashboardProjection {
 
 enum Role {
   USER
+  SUPPORT
   ADMIN
 }
 
@@ -386,4 +389,62 @@ enum DiscountType {
 enum OAuthProvider {
   GOOGLE
   FACEBOOK
+}
+
+enum SupportTicketType {
+  ACCOUNT_RECOVERY
+  ORDER_REFUND
+  RETURN
+  VOUCHER
+  OTHER
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_FOR_USER
+  APPROVED
+  REJECTED
+  RESOLVED
+  CLOSED
+}
+
+model SupportTicket {
+  id              String                 @id @default(cuid())
+  ticketNumber    String                 @unique
+  requesterName   String
+  requesterEmail  String
+  requesterPhone  String?
+  type            SupportTicketType
+  subject         String
+  description     String
+  relatedEmail    String?
+  orderNumber     String?
+  accessTokenHash String
+  status          SupportTicketStatus    @default(OPEN)
+  assignedToId    String?
+  assignedTo      User?                  @relation("SupportAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages        SupportTicketMessage[]
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([status, createdAt])
+  @@index([requesterEmail, createdAt])
+  @@index([assignedToId, status])
+  @@map("support_tickets")
+}
+
+model SupportTicketMessage {
+  id         String        @id @default(cuid())
+  ticketId   String
+  authorId   String?
+  authorName String
+  body       String
+  isInternal Boolean       @default(false)
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author     User?         @relation("SupportMessageAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt  DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_messages")
 }

@@ -5,7 +5,8 @@ const { prismaMock, txMock } = vi.hoisted(() => {
   const txMock = {
     user: { findUnique: vi.fn(), update: vi.fn() },
     refreshToken: { deleteMany: vi.fn() },
-    supportTicket: { update: vi.fn() },
+    supportTicket: { update: vi.fn(), updateMany: vi.fn() },
+    supportTicketMessage: { create: vi.fn() },
   };
   const prismaMock = {
     $transaction: vi.fn(),
@@ -34,14 +35,12 @@ describe("SupportService public ticket access and account recovery", () => {
   });
 
   it("stores only a hash of the public ticket access token", async () => {
-    prismaMock.supportTicket.create.mockImplementation(
-      async ({ data, select }) => ({
-        id: "ticket-1",
-        ticketNumber: data.ticketNumber,
-        status: "OPEN",
-        createdAt: new Date(),
-      }),
-    );
+    prismaMock.supportTicket.create.mockImplementation(async ({ data }) => ({
+      id: "ticket-1",
+      ticketNumber: data.ticketNumber,
+      status: "OPEN",
+      createdAt: new Date(),
+    }));
     const result = await createService().create({
       name: "Test User",
       email: "test@example.com",
@@ -72,6 +71,100 @@ describe("SupportService public ticket access and account recovery", () => {
     await expect(
       createService().lookup("SUP-2026-ABCD1234", "b".repeat(43)),
     ).rejects.toThrow("Support request not found");
+  });
+
+  it("atomically reopens an active ticket before storing a public reply", async () => {
+    const accessToken = "a".repeat(43);
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      accessTokenHash: hash(accessToken),
+      status: "IN_PROGRESS",
+      requesterName: "Test User",
+    });
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 1 });
+    txMock.supportTicketMessage.create.mockResolvedValue({ id: "message-1" });
+
+    await expect(
+      createService().publicReply(
+        "SUP-2026-ABCD1234",
+        accessToken,
+        "  More details  ",
+      ),
+    ).resolves.toEqual({ ticketNumber: "SUP-2026-ABCD1234" });
+
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "ticket-1",
+        status: { notIn: ["CLOSED", "RESOLVED", "REJECTED"] },
+      },
+      data: { status: "OPEN" },
+    });
+    expect(txMock.supportTicketMessage.create).toHaveBeenCalledWith({
+      data: {
+        ticketId: "ticket-1",
+        authorName: "Test User",
+        body: "More details",
+      },
+    });
+    expect(
+      txMock.supportTicket.updateMany.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      txMock.supportTicketMessage.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("does not add a public reply when a concurrent update has closed the ticket", async () => {
+    const accessToken = "a".repeat(43);
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      accessTokenHash: hash(accessToken),
+      status: "IN_PROGRESS",
+      requesterName: "Test User",
+    });
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      createService().publicReply("SUP-2026-ABCD1234", accessToken, "A reply"),
+    ).rejects.toThrow("This support request is closed");
+
+    expect(txMock.supportTicketMessage.create).not.toHaveBeenCalled();
+  });
+
+  it("does not create a reply when the conditional ticket update fails", async () => {
+    const accessToken = "a".repeat(43);
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      accessTokenHash: hash(accessToken),
+      status: "OPEN",
+      requesterName: "Test User",
+    });
+    txMock.supportTicket.updateMany.mockRejectedValue(
+      new Error("ticket update failed"),
+    );
+
+    await expect(
+      createService().publicReply("SUP-2026-ABCD1234", accessToken, "A reply"),
+    ).rejects.toThrow("ticket update failed");
+    expect(txMock.supportTicketMessage.create).not.toHaveBeenCalled();
+  });
+
+  it("propagates message persistence failures from the public reply transaction", async () => {
+    const accessToken = "a".repeat(43);
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      accessTokenHash: hash(accessToken),
+      status: "OPEN",
+      requesterName: "Test User",
+    });
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 1 });
+    txMock.supportTicketMessage.create.mockRejectedValue(
+      new Error("message persistence failed"),
+    );
+
+    await expect(
+      createService().publicReply("SUP-2026-ABCD1234", accessToken, "A reply"),
+    ).rejects.toThrow("message persistence failed");
+    expect(prismaMock.$transaction).toHaveBeenCalledOnce();
   });
 
   it("requires an approved recovery ticket before restoring a deleted account", async () => {

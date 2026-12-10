@@ -1048,7 +1048,7 @@ describe("AuthService", () => {
       expect(tokenStore.delete).toHaveBeenCalledWith(
         expect.stringMatching(/^auth:password-reset:otp:/),
       );
-      expect(tokenStore.delete).toHaveBeenCalledWith(
+      expect(tokenStore.delete).not.toHaveBeenCalledWith(
         expect.stringMatching(/^auth:password-reset:attempts:/),
       );
     });
@@ -1064,6 +1064,37 @@ describe("AuthService", () => {
       });
       expect(result.message).toContain("Nếu thông tin tài khoản khớp");
       expect(mockEmailService.sendPasswordResetCode).not.toHaveBeenCalled();
+    });
+
+    it("does not issue a new OTP while the account-level attempt limit is locked", async () => {
+      repository.findUserByEmail = vi.fn().mockResolvedValue(baseUser);
+      tokenStore.get.mockResolvedValueOnce("5");
+
+      const result = await service.requestPasswordReset({ email: baseUser.email });
+
+      expect(result.message).toContain("Nếu thông tin tài khoản khớp");
+      expect(mockEmailService.sendPasswordResetCode).not.toHaveBeenCalled();
+      expect(tokenStore.set).not.toHaveBeenCalled();
+      expect(tokenStore.setIfAbsent).not.toHaveBeenCalled();
+    });
+
+    it("preserves the attempt counter when issuing a replacement OTP", async () => {
+      repository.findUserByEmail = vi.fn().mockResolvedValue(baseUser);
+      tokenStore.get.mockResolvedValueOnce("2");
+
+      await service.requestPasswordReset({ email: baseUser.email });
+
+      expect(tokenStore.setIfAbsent).toHaveBeenCalledWith(
+        expect.stringMatching(/^auth:password-reset:attempts:/),
+        "0",
+        10 * 60,
+      );
+      expect(tokenStore.set).toHaveBeenCalledTimes(1);
+      expect(tokenStore.set).toHaveBeenCalledWith(
+        expect.stringMatching(/^auth:password-reset:otp:/),
+        expect.any(String),
+        10 * 60,
+      );
     });
 
     it("stores only a keyed OTP digest and sends the code to the registered email", async () => {
@@ -1147,6 +1178,25 @@ describe("AuthService", () => {
         expect.stringMatching(/^auth:password-reset:otp:/),
       );
     });
+    it("rejects a still-present OTP when the account-level counter is already locked", async () => {
+      const codeHash = crypto
+        .createHmac("sha256", config.JWT_ACCESS_SECRET)
+        .update("triad:password-reset:v1:" + baseUser.id + ":123456")
+        .digest("hex");
+      tokenStore.get
+        .mockResolvedValueOnce(JSON.stringify({ userId: baseUser.id, codeHash }))
+        .mockResolvedValueOnce("5");
+
+      await expect(
+        service.verifyPasswordResetCode({ email: baseUser.email, code: "123456" }),
+      ).rejects.toBeInstanceOf(AuthenticationError);
+
+      expect(tokenStore.delete).toHaveBeenCalledWith(
+        expect.stringMatching(/^auth:password-reset:otp:/),
+      );
+      expect(repository.findUserById).not.toHaveBeenCalled();
+    });
+
     it("locks the OTP after five incorrect attempts", async () => {
       const codeHash = crypto
         .createHmac("sha256", config.JWT_ACCESS_SECRET)

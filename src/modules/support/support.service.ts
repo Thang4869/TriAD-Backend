@@ -440,7 +440,11 @@ export class SupportService {
       await tx.refreshToken.deleteMany({ where: { userId: user.id } });
       await tx.supportTicket.update({
         where: { id },
-        data: { status: "RESOLVED" },
+        data: {
+          status: "RESOLVED",
+          resolvedAt: new Date(),
+          archivedAt: null,
+        },
       });
       return { user: restored, ticketNumber: ticket.ticketNumber };
     });

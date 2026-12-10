@@ -28,6 +28,7 @@ const store = () => ({
   set: vi.fn().mockResolvedValue(undefined),
   getAndDelete: vi.fn().mockResolvedValue(null),
   delete: vi.fn().mockResolvedValue(undefined),
+  deleteIfValue: vi.fn().mockResolvedValue(false),
   setIfAbsent: vi.fn().mockResolvedValue(true),
   incrementWithExpiry: vi.fn().mockResolvedValue(1),
 });

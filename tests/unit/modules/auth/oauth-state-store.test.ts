@@ -12,6 +12,11 @@ function store(): TokenStorePort {
     delete: vi.fn(async (key: string) => {
       values.delete(key);
     }),
+    deleteIfValue: vi.fn(async (key: string, expectedValue: string) => {
+      if (values.get(key) !== expectedValue) return false;
+      values.delete(key);
+      return true;
+    }),
     getAndDelete: vi.fn(async (key: string) => {
       const value = values.get(key) ?? null;
       values.delete(key);

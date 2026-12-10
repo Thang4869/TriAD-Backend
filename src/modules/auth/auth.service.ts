@@ -478,6 +478,32 @@ export class AuthService {
     return this.createTwoFactorChallenge(userId);
   }
 
+  async createOAuthTOTPExchangeCode(preAuthToken: string): Promise<string> {
+    const code = crypto.randomBytes(32).toString("base64url");
+    const digest = crypto.createHash("sha256").update(code).digest("hex");
+    await this.tokenStore.set(
+      `auth:oauth-totp-exchange:${digest}`,
+      preAuthToken,
+      5 * 60,
+    );
+    return code;
+  }
+
+  async verifyOAuthTOTPExchangeCode(code: string, token: string) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
+      throw new AuthenticationError("OAuth verification challenge is invalid or expired");
+    }
+    const digest = crypto.createHash("sha256").update(code).digest("hex");
+    const key = `auth:oauth-totp-exchange:${digest}`;
+    const preAuthToken = await this.tokenStore.get(key);
+    if (!preAuthToken) {
+      throw new AuthenticationError("OAuth verification challenge is invalid or expired");
+    }
+    const result = await this.verifyTOTP(preAuthToken, token);
+    await this.tokenStore.deleteIfValue(key, preAuthToken);
+    return result;
+  }
+
   private async createTwoFactorChallenge(
     userId: string,
   ): Promise<TwoFactorRequired> {

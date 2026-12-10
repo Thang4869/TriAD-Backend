@@ -589,6 +589,7 @@ describe("AuthController", () => {
 
   it("verifies OAuth TOTP with a one-time exchange code instead of a cross-site cookie", async () => {
     const service = {
+      verifyTOTP: vi.fn(),
       verifyOAuthTOTPExchangeCode: vi.fn().mockResolvedValue({
         accessToken: "access",
         refreshToken: "refresh",

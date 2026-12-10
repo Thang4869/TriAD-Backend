@@ -587,9 +587,9 @@ describe("AuthController", () => {
     expect(res.cookie).toHaveBeenCalledTimes(3);
   });
 
-  it("verifies OAuth TOTP using the HttpOnly challenge cookie", async () => {
+  it("verifies OAuth TOTP with a one-time exchange code instead of a cross-site cookie", async () => {
     const service = {
-      verifyTOTP: vi.fn().mockResolvedValue({
+      verifyOAuthTOTPExchangeCode: vi.fn().mockResolvedValue({
         accessToken: "access",
         refreshToken: "refresh",
         user: { id: "u1" },
@@ -599,18 +599,18 @@ describe("AuthController", () => {
 
     await new AuthController(service).verifyTOTP(
       request({
-        body: { token: "123456" },
-        cookies: { oauth2fa: "oauth-pre-auth" },
+        body: { token: "123456", oauthChallengeCode: "c".repeat(43) },
       }),
       res,
       vi.fn(),
     );
 
-    expect(service.verifyTOTP).toHaveBeenCalledWith("oauth-pre-auth", "123456");
-    expect(res.clearCookie).toHaveBeenCalledWith(
-      "oauth2fa",
-      expect.objectContaining({ path: "/api/auth/verify-totp" }),
+    expect(service.verifyOAuthTOTPExchangeCode).toHaveBeenCalledWith(
+      "c".repeat(43),
+      "123456",
     );
+    expect(service.verifyTOTP).not.toHaveBeenCalled();
+    expect(res.clearCookie).not.toHaveBeenCalled();
     expect(res.cookie).toHaveBeenCalledTimes(3);
   });
 
@@ -679,9 +679,12 @@ describe("AuthController", () => {
     expect(res.cookie).not.toHaveBeenCalled();
   });
 
-  it("sets a scoped HttpOnly challenge cookie for OAuth accounts with 2FA", async () => {
+  it("redirects OAuth 2FA through a short-lived opaque one-time exchange code", async () => {
     const res = response();
-    await new AuthController({} as AuthService).googleCallback(
+    const service = {
+      createOAuthTOTPExchangeCode: vi.fn().mockResolvedValue("c".repeat(43)),
+    } as unknown as AuthService;
+    await new AuthController(service).googleCallback(
       request({
         user: {
           twoFactor: {
@@ -693,17 +696,12 @@ describe("AuthController", () => {
       res,
     );
 
-    expect(res.cookie).toHaveBeenCalledWith(
-      "oauth2fa",
+    expect(service.createOAuthTOTPExchangeCode).toHaveBeenCalledWith(
       "oauth-pre-auth",
-      expect.objectContaining({
-        httpOnly: true,
-        path: "/api/auth/verify-totp",
-        maxAge: 5 * 60 * 1000,
-      }),
     );
+    expect(res.cookie).not.toHaveBeenCalled();
     expect(res.redirect).toHaveBeenCalledWith(
-      expect.stringContaining("#oauth2fa=1&provider=google"),
+      expect.stringContaining("#oauth2fa=1&provider=google&challenge=" + "c".repeat(43)),
     );
     expect(res.redirect).not.toHaveBeenCalledWith(
       expect.stringContaining("oauth-pre-auth"),

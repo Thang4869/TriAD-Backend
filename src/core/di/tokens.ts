@@ -60,6 +60,8 @@ import type { AuditService } from "@modules/admin/audit/application/audit.servic
 import type { AuditController } from "@modules/admin/audit/audit.controller";
 import type { AdminUsersController } from "@modules/admin/users/admin-users.controller";
 import type { SupportController } from "@modules/support/support.controller";
+import type { SupportService } from "@modules/support/support.service";
+import type { SupportTicketArchiveScheduler } from "@modules/support/application/services/support-ticket-archive.scheduler";
 import { TokenService } from "@/modules/auth/services/token.service";
 import { TwoFactorService } from "@/modules/auth/services/two-factor.service";
 import { StockReservationService } from "@/modules/checkout/services/stock-reservation.service";
@@ -114,6 +116,7 @@ export const TOKENS = {
     "NotificationsService",
   ),
   AuditService: createToken<AuditService>("AuditService"),
+  SupportService: createToken<SupportService>("SupportService"),
   PricingService: createToken<PricingService>("PricingService"),
 
   // Controllers
@@ -135,6 +138,9 @@ export const TOKENS = {
   ),
 
   SupportController: createToken<SupportController>("SupportController"),
+  SupportTicketArchiveScheduler: createToken<SupportTicketArchiveScheduler>(
+    "SupportTicketArchiveScheduler",
+  ),
 
   // Domain event handlers
   ProjectionHandler: createToken<ProjectionHandler>("ProjectionHandler"),

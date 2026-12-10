@@ -64,6 +64,7 @@ const listQuerySchema = z.object({
     .enum(["ACCOUNT_RECOVERY", "ORDER_REFUND", "RETURN", "VOUCHER", "OTHER"])
     .optional(),
   search: z.string().trim().max(120).optional(),
+  archived: z.enum(["true", "false"]).optional().transform((value) => value === "true"),
 });
 const agentAccessSchema = z.object({
   email: z.string().email().max(254),
@@ -119,6 +120,7 @@ export class SupportController {
       status: req.query.status,
       type: req.query.type,
       search: req.query.search,
+      archived: req.query.archived,
     });
     sendSuccess(
       res,
@@ -128,6 +130,7 @@ export class SupportController {
         filters.status,
         filters.type,
         filters.search,
+        filters.archived,
       ),
     );
   });
@@ -205,6 +208,30 @@ export class SupportController {
       () => this.service.setAgentAccess(input.email, input.enabled),
     );
     sendSuccess(res, result);
+  });
+  archiveTicket = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.audit.recordMutation(
+      req,
+      {
+        action: "SUPPORT_TICKET_ARCHIVE",
+        targetType: "SUPPORT_TICKET",
+        targetId: req.params.id,
+      },
+      () => this.service.archiveTicket(req.params.id),
+    );
+    sendSuccess(res, result, "Support ticket archived");
+  });
+  restoreArchivedTicket = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.audit.recordMutation(
+      req,
+      {
+        action: "SUPPORT_TICKET_ARCHIVE_RESTORE",
+        targetType: "SUPPORT_TICKET",
+        targetId: req.params.id,
+      },
+      () => this.service.restoreArchivedTicket(req.params.id),
+    );
+    sendSuccess(res, result, "Support ticket restored from archive");
   });
   restoreAccount = asyncHandler(async (req: Request, res: Response) => {
     const result = await this.audit.recordMutation(

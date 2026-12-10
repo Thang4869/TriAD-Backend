@@ -959,6 +959,48 @@ describe("AuthService", () => {
     });
   });
 
+  describe("OAuth TOTP exchange codes", () => {
+    it("stores only a digest of the short-lived exchange code", async () => {
+      const code = await service.createOAuthTOTPExchangeCode("pre-auth-token");
+      expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const [key, value, ttl] = tokenStore.set.mock.calls.at(-1) || [];
+      expect(key).toMatch(/^auth:oauth-totp-exchange:[a-f0-9]{64}$/);
+      expect(value).toBe("pre-auth-token");
+      expect(ttl).toBe(300);
+      expect(key).not.toContain(code);
+    });
+
+    it("verifies a valid exchange code and consumes its mapping", async () => {
+      const code = "c".repeat(43);
+      const key = "auth:oauth-totp-exchange:" +
+        crypto.createHash("sha256").update(code).digest("hex");
+      tokenStore.get.mockResolvedValueOnce("pre-auth-token");
+      const tokens = {
+        accessToken: "access",
+        refreshToken: "refresh",
+        user: { id: "user-id" },
+      };
+      vi.spyOn(service, "verifyTOTP").mockResolvedValue(tokens as never);
+
+      await expect(
+        service.verifyOAuthTOTPExchangeCode(code, "123456"),
+      ).resolves.toBe(tokens);
+
+      expect(tokenStore.get).toHaveBeenCalledWith(key);
+      expect(tokenStore.deleteIfValue).toHaveBeenCalledWith(
+        key,
+        "pre-auth-token",
+      );
+    });
+
+    it("rejects malformed exchange codes before accessing the token store", async () => {
+      await expect(
+        service.verifyOAuthTOTPExchangeCode("not-a-code", "123456"),
+      ).rejects.toThrow("OAuth verification challenge is invalid or expired");
+      expect(tokenStore.get).not.toHaveBeenCalled();
+    });
+  });
+
   describe("resolveOAuthIdentity", () => {
     const identity = {
       provider: "GOOGLE" as const,

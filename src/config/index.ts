@@ -80,6 +80,7 @@ const configSchema = z
       ),
 
     IDEMPOTENCY_TTL: z.coerce.number().int().positive().default(86400),
+    SUPPORT_TICKET_ARCHIVE_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
 
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
     LOG_FILE_PATH: z.string().default("./logs"),

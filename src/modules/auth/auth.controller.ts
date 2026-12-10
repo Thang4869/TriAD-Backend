@@ -250,20 +250,28 @@ export class AuthController {
   });
 
   verifyTOTP = asyncHandler(async (req: Request, res: Response) => {
+    const { token, oauthChallengeCode } = req.body;
     const preAuthToken =
       req.body.preAuthToken || req.cookies?.[OAUTH_2FA_COOKIE];
-    const { token } = req.body;
-    if (!preAuthToken || !token)
+    if (!token || (!oauthChallengeCode && !preAuthToken)) {
       throw new ValidationError(
         "A pre-authentication challenge and TOTP token are required",
       );
+    }
+
     let result: Awaited<ReturnType<AuthService["verifyTOTP"]>>;
     try {
-      result = await this.service.verifyTOTP(preAuthToken, token);
+      result = oauthChallengeCode
+        ? await this.service.verifyOAuthTOTPExchangeCode(
+            oauthChallengeCode,
+            token,
+          )
+        : await this.service.verifyTOTP(preAuthToken, token);
     } catch (error) {
       const invalidatesChallenge =
         error instanceof AuthenticationError &&
-        error.message !== "Invalid TOTP token";
+        error.message !== "Invalid TOTP token" &&
+        error.message !== "TOTP token already used";
       if (req.cookies?.[OAUTH_2FA_COOKIE] && invalidatesChallenge) {
         res.clearCookie(
           OAUTH_2FA_COOKIE,
@@ -289,14 +297,14 @@ export class AuthController {
   });
 
   googleCallback = async (req: Request, res: Response) => {
-    this.handleOAuthCallback("google", req, res);
+    await this.handleOAuthCallback("google", req, res);
   };
 
   facebookCallback = async (req: Request, res: Response) => {
-    this.handleOAuthCallback("facebook", req, res);
+    await this.handleOAuthCallback("facebook", req, res);
   };
 
-  private handleOAuthCallback(
+  private async handleOAuthCallback(
     provider: "google" | "facebook",
     req: Request,
     res: Response,
@@ -321,15 +329,14 @@ export class AuthController {
       }
       if (result.twoFactor) {
         res.set("Cache-Control", "no-store");
-        res.cookie(
-          OAUTH_2FA_COOKIE,
+        const challengeCode = await this.service.createOAuthTOTPExchangeCode(
           result.twoFactor.preAuthToken,
-          cookieOptions(5 * 60 * 1000, OAUTH_2FA_COOKIE_PATH),
         );
         const redirectUrl = new URL(config.FRONTEND_URL);
         redirectUrl.hash = new URLSearchParams({
           oauth2fa: "1",
           provider,
+          challenge: challengeCode,
         }).toString();
         res.redirect(redirectUrl.toString());
         return;

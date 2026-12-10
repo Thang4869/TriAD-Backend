@@ -427,8 +427,11 @@ model SupportTicket {
   messages        SupportTicketMessage[]
   createdAt       DateTime               @default(now())
   updatedAt       DateTime               @updatedAt
+  resolvedAt      DateTime?
+  archivedAt      DateTime?
 
-  @@index([status, createdAt])
+  @@index([status, archivedAt, createdAt])
+  @@index([resolvedAt, archivedAt])
   @@index([requesterEmail, createdAt])
   @@index([assignedToId, status])
   @@map("support_tickets")

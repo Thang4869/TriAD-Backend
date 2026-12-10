@@ -53,6 +53,18 @@ describe("RedisTokenStore", () => {
     ).resolves.toBeNull();
   });
 
+  it("atomically increments a counter and applies the expiry only on first write", async () => {
+    vi.mocked(redis.eval).mockResolvedValue(3);
+    await expect(
+      new RedisTokenStore().incrementWithExpiry("attempts:key", 600),
+    ).resolves.toBe(3);
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.stringContaining("redis.call('incr'"),
+      1,
+      "attempts:key",
+      "600",
+    );
+  });
   it("returns true only when Redis accepts an NX write", async () => {
     const store = new RedisTokenStore();
     vi.mocked(redis.set)

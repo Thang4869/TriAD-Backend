@@ -18,6 +18,7 @@ function store(): TokenStorePort {
       return value;
     }),
     setIfAbsent: vi.fn(),
+    incrementWithExpiry: vi.fn(),
   };
 }
 

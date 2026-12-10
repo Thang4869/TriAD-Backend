@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import crypto from "crypto";
 import bcrypt from "bcrypt";
 import { User } from "@prisma/client";
 import { AuthService } from "@modules/auth/auth.service";
@@ -17,6 +18,7 @@ import config from "@config";
 // ---------- Mocks ----------
 const mockEmailService = {
   sendVerificationEmail: vi.fn().mockResolvedValue(undefined),
+  sendPasswordResetCode: vi.fn().mockResolvedValue(undefined),
   sendOrderConfirmation: vi.fn().mockResolvedValue(undefined),
   enqueue: vi.fn().mockResolvedValue(undefined),
   enqueueWithRetry: vi.fn().mockResolvedValue(undefined),
@@ -72,6 +74,7 @@ const createTokenStore = () => ({
   delete: vi.fn().mockResolvedValue(undefined),
   getAndDelete: vi.fn().mockResolvedValue("user-id"),
   setIfAbsent: vi.fn().mockResolvedValue(true),
+  incrementWithExpiry: vi.fn().mockResolvedValue(1),
 });
 
 // ---------- Base user ----------
@@ -221,6 +224,7 @@ describe("AuthService", () => {
           await repository.updateUser(userId, { is2FAEnabled: true });
           return { enabled: true };
         }),
+      verifyRecoveryTOTP: vi.fn().mockResolvedValue(undefined),
       verifyTOTP: vi
         .fn()
         .mockImplementation(async (userId: string, token: string) => {
@@ -1019,5 +1023,200 @@ describe("AuthService", () => {
       ).rejects.toThrow("OAuth identity email verification is required");
       expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
     });
+  });
+  describe("password reset recovery", () => {
+    it("returns the same response and sends no email for an unknown account", async () => {
+      repository.findUserByEmail = vi.fn().mockResolvedValue(null);
+      const result = await service.requestPasswordReset({
+        email: "missing@test.com",
+      });
+      expect(result.message).toContain("Nếu thông tin tài khoản khớp");
+      expect(mockEmailService.sendPasswordResetCode).not.toHaveBeenCalled();
+    });
+
+    it("keeps the same generic response when the email queue is unavailable", async () => {
+      repository.findUserByEmail = vi.fn().mockResolvedValue(baseUser);
+      vi.mocked(mockEmailService.sendPasswordResetCode).mockRejectedValueOnce(
+        new Error("queue unavailable"),
+      );
+
+      const result = await service.requestPasswordReset({
+        email: baseUser.email,
+      });
+
+      expect(result.message).toContain("Nếu thông tin tài khoản khớp");
+      expect(tokenStore.delete).toHaveBeenCalledWith(
+        expect.stringMatching(/^auth:password-reset:otp:/),
+      );
+      expect(tokenStore.delete).toHaveBeenCalledWith(
+        expect.stringMatching(/^auth:password-reset:attempts:/),
+      );
+    });
+    it("requires supplied phone and full name to match stored account details", async () => {
+      repository.findUserByEmail = vi.fn().mockResolvedValue({
+        ...baseUser,
+        phone: "+84901234567",
+      });
+      const result = await service.requestPasswordReset({
+        email: baseUser.email,
+        fullName: "Someone Else",
+        phone: "+84901234567",
+      });
+      expect(result.message).toContain("Nếu thông tin tài khoản khớp");
+      expect(mockEmailService.sendPasswordResetCode).not.toHaveBeenCalled();
+    });
+
+    it("stores only a keyed OTP digest and sends the code to the registered email", async () => {
+      repository.findUserByEmail = vi.fn().mockResolvedValue(baseUser);
+      const result = await service.requestPasswordReset({
+        email: " TEST@test.com ",
+      });
+      expect(result.message).toContain("Nếu thông tin tài khoản khớp");
+      const [otpKey, rawChallenge] = tokenStore.set.mock.calls[0];
+      const challenge = JSON.parse(String(rawChallenge));
+      expect(otpKey).toMatch(/^auth:password-reset:otp:/);
+      expect(challenge).toMatchObject({ userId: baseUser.id });
+      expect(challenge.codeHash).toMatch(/^[a-f0-9]{64}$/);
+      expect(mockEmailService.sendPasswordResetCode).toHaveBeenCalledWith(
+        { email: baseUser.email, firstName: baseUser.firstName },
+        expect.stringMatching(/^[0-9]{6}$/),
+        expect.any(String),
+      );
+      expect(String(rawChallenge)).not.toContain(
+        vi.mocked(mockEmailService.sendPasswordResetCode).mock.calls[0][1],
+      );
+    });
+
+    it("requires TOTP for accounts with two-factor authentication enabled", async () => {
+      const code = "123456";
+      const codeHash = crypto
+        .createHmac("sha256", config.JWT_ACCESS_SECRET)
+        .update("triad:password-reset:v1:" + baseUser.id + ":" + code)
+        .digest("hex");
+      const challenge = JSON.stringify({ userId: baseUser.id, codeHash });
+      tokenStore.get.mockResolvedValue(challenge);
+      repository.findUserById = vi
+        .fn()
+        .mockResolvedValue({ ...baseUser, is2FAEnabled: true });
+
+      await expect(
+        service.verifyPasswordResetCode({ email: baseUser.email, code }),
+      ).resolves.toEqual({ requires2FA: true });
+      expect(tokenStore.getAndDelete).not.toHaveBeenCalled();
+
+      tokenStore.get.mockResolvedValueOnce(challenge);
+      tokenStore.getAndDelete.mockResolvedValueOnce(challenge);
+      const result = await service.verifyPasswordResetCode({
+        email: baseUser.email,
+        code,
+        totpCode: "654321",
+      });
+      expect(result).toHaveProperty("resetToken");
+      expect(mockTwoFactorService.verifyRecoveryTOTP).toHaveBeenCalledWith(
+        baseUser.id,
+        "654321",
+      );
+    });
+
+    it("counts incorrect TOTP attempts toward the recovery lockout", async () => {
+      const code = "123456";
+      const codeHash = crypto
+        .createHmac("sha256", config.JWT_ACCESS_SECRET)
+        .update("triad:password-reset:v1:" + baseUser.id + ":" + code)
+        .digest("hex");
+      const challenge = JSON.stringify({ userId: baseUser.id, codeHash });
+      tokenStore.get.mockResolvedValue(challenge);
+      tokenStore.incrementWithExpiry.mockResolvedValue(5);
+      repository.findUserById = vi.fn().mockResolvedValue({
+        ...baseUser,
+        is2FAEnabled: true,
+      });
+      vi.mocked(mockTwoFactorService.verifyRecoveryTOTP).mockRejectedValueOnce(
+        new AuthenticationError("Invalid TOTP token"),
+      );
+
+      await expect(
+        service.verifyPasswordResetCode({
+          email: baseUser.email,
+          code,
+          totpCode: "654321",
+        }),
+      ).rejects.toBeInstanceOf(AuthenticationError);
+
+      expect(tokenStore.delete).toHaveBeenCalledWith(
+        expect.stringMatching(/^auth:password-reset:otp:/),
+      );
+    });
+    it("locks the OTP after five incorrect attempts", async () => {
+      const codeHash = crypto
+        .createHmac("sha256", config.JWT_ACCESS_SECRET)
+        .update("triad:password-reset:v1:" + baseUser.id + ":123456")
+        .digest("hex");
+      tokenStore.get.mockResolvedValue(
+        JSON.stringify({ userId: baseUser.id, codeHash }),
+      );
+      tokenStore.incrementWithExpiry.mockResolvedValue(5);
+      await expect(
+        service.verifyPasswordResetCode({
+          email: baseUser.email,
+          code: "999999",
+        }),
+      ).rejects.toBeInstanceOf(AuthenticationError);
+      expect(tokenStore.delete).toHaveBeenCalledWith(
+        expect.stringMatching(/^auth:password-reset:otp:/),
+      );
+    });
+
+    it("updates the password and revokes all existing sessions after consuming the reset token", async () => {
+      tokenStore.get.mockResolvedValue("user-id");
+      tokenStore.getAndDelete.mockResolvedValue("user-id");
+      repository.findUserById = vi.fn().mockResolvedValue(baseUser);
+      (bcrypt.hash as any).mockResolvedValueOnce("new-password-hash");
+      await expect(
+        service.completePasswordReset("a".repeat(64), "new-password-123"),
+      ).resolves.toMatchObject({
+        message: "Password updated successfully. Please sign in again.",
+      });
+      expect(repository.updateUser).toHaveBeenCalledWith("user-id", {
+        password: "new-password-hash",
+      });
+      expect(mockTokenService.invalidateAllUserTokens).toHaveBeenCalledWith(
+        "user-id",
+      );
+    });
+  });
+  it("writes a password-reset audit event without storing secrets", async () => {
+    const auditService = { record: vi.fn().mockResolvedValue(undefined) };
+    const auditedService = new AuthService(
+      repository,
+      mockEmailService,
+      mockTokenService,
+      mockTwoFactorService,
+      tokenStore,
+      auditService as any,
+    );
+    tokenStore.get.mockResolvedValue("user-id");
+    tokenStore.getAndDelete.mockResolvedValue("user-id");
+    repository.findUserById = vi.fn().mockResolvedValue(baseUser);
+    (bcrypt.hash as any).mockResolvedValueOnce("audited-password-hash");
+
+    await auditedService.completePasswordReset(
+      "b".repeat(64),
+      "secure-password-123",
+      "request-123",
+    );
+
+    expect(auditService.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: "user-id",
+        actorRole: "USER",
+        action: "AUTH_PASSWORD_RESET",
+        targetType: "USER",
+        targetId: "user-id",
+        requestId: "request-123",
+        outcome: "SUCCESS",
+        metadata: { changedFields: ["password"] },
+      }),
+    );
   });
 });

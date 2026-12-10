@@ -124,6 +124,30 @@ export class AuthController {
     sendMessage(res, result.message);
   });
 
+  requestPasswordReset = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.service.requestPasswordReset(req.body);
+    res.set("Cache-Control", "no-store");
+    sendSuccess(res, result, result.message);
+  });
+
+  verifyPasswordResetCode = asyncHandler(
+    async (req: Request, res: Response) => {
+      const result = await this.service.verifyPasswordResetCode(req.body);
+      res.set("Cache-Control", "no-store");
+      sendSuccess(res, result);
+    },
+  );
+
+  completePasswordReset = asyncHandler(async (req: Request, res: Response) => {
+    const result = await this.service.completePasswordReset(
+      req.body.resetToken,
+      req.body.password,
+      req.requestId ?? "missing-request-id",
+    );
+    res.set("Cache-Control", "no-store");
+    sendSuccess(res, result, result.message);
+  });
+
   login = asyncHandler(async (req: Request, res: Response) => {
     const { email, password } = req.body;
     const result = await this.service.login(email, password);

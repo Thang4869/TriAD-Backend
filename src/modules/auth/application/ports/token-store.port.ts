@@ -12,4 +12,6 @@ export interface TokenStorePort {
     value: string,
     expiresInSeconds: number,
   ): Promise<boolean>;
+
+  incrementWithExpiry(key: string, expiresInSeconds: number): Promise<number>;
 }

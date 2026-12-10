@@ -37,4 +37,18 @@ export class RedisTokenStore implements TokenStorePort {
 
     return result === "OK";
   }
+
+  async incrementWithExpiry(
+    key: string,
+    expiresInSeconds: number,
+  ): Promise<number> {
+    const result = await redis.eval(
+      "local value = redis.call('incr', KEYS[1]); if value == 1 then redis.call('expire', KEYS[1], ARGV[1]); end; return value",
+      1,
+      key,
+      String(expiresInSeconds),
+    );
+
+    return Number(result);
+  }
 }

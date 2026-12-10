@@ -97,6 +97,34 @@ export class TwoFactorService {
     return { enabled: false };
   }
 
+  async verifyRecoveryTOTP(userId: string, token: string): Promise<void> {
+    const user = await this.authRepository.findUserById(userId);
+    if (
+      !user ||
+      user.isSuspended ||
+      user.deletedAt ||
+      !user.totpSecret ||
+      !user.is2FAEnabled
+    ) {
+      throw new AuthenticationError(
+        "2FA is not enabled or account is unavailable",
+      );
+    }
+
+    const totpSecret = decryptTotpSecret(
+      user.totpSecret,
+      config.TOTP_ENCRYPTION_KEY,
+    );
+    const currentTime = Date.now() / 1000;
+    const delta = this.getTotpDelta(totpSecret, token, currentTime);
+    if (delta === null) throw new AuthenticationError("Invalid TOTP token");
+
+    const matchedTimeStep = Math.floor(currentTime / 30) + delta;
+    const replayKey = "auth:2fa:totp:" + userId + ":" + matchedTimeStep;
+    const accepted = await this.tokenStore.setIfAbsent(replayKey, "1", 90);
+    if (!accepted) throw new AuthenticationError("TOTP token already used");
+  }
+
   async verifyTOTP(
     preAuthToken: string,
     token: string,

@@ -29,6 +29,7 @@ const store = () => ({
   getAndDelete: vi.fn().mockResolvedValue(null),
   delete: vi.fn().mockResolvedValue(undefined),
   setIfAbsent: vi.fn().mockResolvedValue(true),
+  incrementWithExpiry: vi.fn().mockResolvedValue(1),
 });
 
 describe("JWT token-class enforcement with real signatures", () => {

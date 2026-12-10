@@ -16,6 +16,9 @@ const mocks = vi.hoisted(() => ({
     register: vi.fn(),
     verifyEmail: vi.fn(),
     resendVerification: vi.fn(),
+    requestPasswordReset: vi.fn(),
+    verifyPasswordResetCode: vi.fn(),
+    completePasswordReset: vi.fn(),
     login: vi.fn(),
     refresh: vi.fn(),
     logout: vi.fn(),
@@ -49,6 +52,7 @@ vi.mock("@shared/middlewares/rate-limit.middleware", () => ({
   totpIpRateLimiter: mocks.totpIpRateLimiter,
   totpDisableRateLimiter: mocks.totpDisableRateLimiter,
   refreshRateLimiter: vi.fn(),
+  passwordResetRateLimiter: vi.fn(),
 }));
 vi.mock("@shared/middlewares/csrf.middleware", () => ({
   csrfProtection: vi.fn(),

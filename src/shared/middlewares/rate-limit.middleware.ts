@@ -27,6 +27,7 @@ function bucketLabel(prefix: string): string {
     "ratelimit:totp:": "totp_identity",
     "ratelimit:totp-disable:": "totp_disable_identity",
     "ratelimit:refresh-ip:": "refresh_ip",
+    "ratelimit:password-reset:": "password_reset",
   };
   return names[prefix] ?? "custom";
 }
@@ -246,4 +247,11 @@ export const refreshRateLimiter = rateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 30,
   prefix: "ratelimit:refresh-ip:",
+});
+
+export const passwordResetRateLimiter = rateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  prefix: "ratelimit:password-reset:",
+  keyGenerator: (req) => requestIp(req) + ":" + emailBucket(req),
 });

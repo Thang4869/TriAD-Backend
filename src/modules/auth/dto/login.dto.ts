@@ -26,6 +26,7 @@ export const refreshSchema = z.object({
 export const verify2FASchema = z.object({
   body: z.object({
     preAuthToken: z.string().min(1, "Pre-authentication token is required").optional(),
+    oauthChallengeCode: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
     token: z.string().length(6, "Token must be 6 digits"),
   }),
 });

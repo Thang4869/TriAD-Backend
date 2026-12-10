@@ -18,6 +18,9 @@ const PORT = config.PORT;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 const outboxRelay = container.resolve(TOKENS.OutboxRelay);
+const supportTicketArchiveScheduler = container.resolve(
+  TOKENS.SupportTicketArchiveScheduler,
+);
 
 const startServer = async (): Promise<void> => {
   let databaseConnected = false;
@@ -47,6 +50,7 @@ const startServer = async (): Promise<void> => {
     });
 
     outboxRelay.start();
+    supportTicketArchiveScheduler.start();
 
     let isShuttingDown = false;
 
@@ -68,6 +72,7 @@ const startServer = async (): Promise<void> => {
       forceShutdownTimer.unref();
 
       try {
+        await supportTicketArchiveScheduler.stop();
         await outboxRelay.stop();
 
         await new Promise<void>((resolve, reject) => {
@@ -122,6 +127,7 @@ const startServer = async (): Promise<void> => {
     logger.error("Failed to start server:", error);
 
     const cleanupResults = await Promise.allSettled([
+      supportTicketArchiveScheduler.stop(),
       outboxRelay.stop(),
       stopQueueInfrastructure(),
       databaseConnected ? prisma.$disconnect() : Promise.resolve(),

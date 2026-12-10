@@ -173,7 +173,7 @@ export class SupportService {
     }
     return this.repository.client.supportTicket.update({
       where: { id },
-      data: { archivedAt: null },
+      data: { archivedAt: null, resolvedAt: new Date() },
       select: { id: true, ticketNumber: true, status: true, archivedAt: true },
     });
   }
@@ -186,7 +186,6 @@ export class SupportService {
     search?: string,
     archived = false,
   ) {
-    await this.archiveExpiredTickets();
     const normalizedSearch = search?.trim();
     const where = {
       archivedAt: archived ? { not: null } : null,
@@ -270,11 +269,12 @@ export class SupportService {
   }
 
   async summary() {
-    await this.archiveExpiredTickets();
     const activeWhere = { archivedAt: null };
     const [total, archived, statusGroups, typeGroups] = await Promise.all([
       this.repository.client.supportTicket.count({ where: activeWhere }),
-      this.repository.client.supportTicket.count({ where: { archivedAt: { not: null } } }),
+      this.repository.client.supportTicket.count({
+        where: { archivedAt: { not: null } },
+      }),
       this.repository.client.supportTicket.groupBy({
         by: ["status"],
         where: activeWhere,
@@ -371,7 +371,9 @@ export class SupportService {
   ) {
     const currentTicket = await this.get(id);
     if (currentTicket.archivedAt) {
-      throw new ConflictError("Restore the archived ticket before updating its status");
+      throw new ConflictError(
+        "Restore the archived ticket before updating its status",
+      );
     }
     if (assignedToId) {
       const assignee = await this.repository.client.user.findUnique({

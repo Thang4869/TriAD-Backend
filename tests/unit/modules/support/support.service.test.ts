@@ -310,6 +310,7 @@ describe("SupportService public ticket access and account recovery", () => {
         skip: 0,
       }),
     );
+    expect(prismaMock.supportTicket.updateMany).not.toHaveBeenCalled();
   });
 
   it("archives only terminal tickets older than the configured retention period", async () => {
@@ -351,7 +352,9 @@ describe("SupportService public ticket access and account recovery", () => {
       archivedAt: new Date(),
     });
 
-    await expect(createService().archiveTicket("ticket-1")).resolves.toMatchObject({
+    await expect(
+      createService().archiveTicket("ticket-1"),
+    ).resolves.toMatchObject({
       id: "ticket-1",
       status: "RESOLVED",
       archivedAt: expect.any(Date),
@@ -375,7 +378,13 @@ describe("SupportService public ticket access and account recovery", () => {
       createService().updateStatus("ticket-1", "OPEN"),
     ).rejects.toThrow("Restore the archived ticket before updating its status");
     await expect(
-      createService().staffReply("ticket-1", "agent-1", "agent@example.com", "Reply", false),
+      createService().staffReply(
+        "ticket-1",
+        "agent-1",
+        "agent@example.com",
+        "Reply",
+        false,
+      ),
     ).rejects.toThrow("Restore the archived ticket before replying");
     expect(prismaMock.supportTicketMessage.create).not.toHaveBeenCalled();
   });
@@ -391,13 +400,15 @@ describe("SupportService public ticket access and account recovery", () => {
       status: "RESOLVED",
       archivedAt: null,
     });
-    await expect(createService().restoreArchivedTicket("ticket-1")).resolves.toMatchObject({
+    await expect(
+      createService().restoreArchivedTicket("ticket-1"),
+    ).resolves.toMatchObject({
       status: "RESOLVED",
       archivedAt: null,
     });
     expect(prismaMock.supportTicket.update).toHaveBeenCalledWith({
       where: { id: "ticket-1" },
-      data: { archivedAt: null },
+      data: { archivedAt: null, resolvedAt: expect.any(Date) },
       select: { id: true, ticketNumber: true, status: true, archivedAt: true },
     });
   });
@@ -422,6 +433,7 @@ describe("SupportService public ticket access and account recovery", () => {
       byStatus: { OPEN: 4, IN_PROGRESS: 3 },
       byType: { ACCOUNT_RECOVERY: 5, ORDER_REFUND: 7 },
     });
+    expect(prismaMock.supportTicket.updateMany).not.toHaveBeenCalled();
   });
 
   it("sends public staff replies to the ticket requester by email", async () => {

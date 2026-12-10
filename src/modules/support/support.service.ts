@@ -323,9 +323,13 @@ export class SupportService {
         subject: true,
         requesterName: true,
         requesterEmail: true,
+        archivedAt: true,
       },
     });
     if (!ticket) throw new ResourceNotFoundError("Support request not found");
+    if (ticket.archivedAt) {
+      throw new ConflictError("Restore the archived ticket before replying");
+    }
 
     const message = await this.repository.client.supportTicketMessage.create({
       data: {
@@ -365,7 +369,10 @@ export class SupportService {
     status: SupportTicketStatus,
     assignedToId?: string,
   ) {
-    await this.get(id);
+    const currentTicket = await this.get(id);
+    if (currentTicket.archivedAt) {
+      throw new ConflictError("Restore the archived ticket before updating its status");
+    }
     if (assignedToId) {
       const assignee = await this.repository.client.user.findUnique({
         where: { id: assignedToId },

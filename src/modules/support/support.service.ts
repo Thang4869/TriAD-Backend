@@ -28,6 +28,7 @@ export class SupportService {
       EmailService,
       "sendSupportTicketCreated" | "sendSupportTicketReply"
     >,
+    private readonly archiveRetentionDays = 30,
   ) {}
   async create(input: {
     name: string;
@@ -135,15 +136,59 @@ export class SupportService {
     return { ticketNumber };
   }
 
-  list(
+  async archiveExpiredTickets(now = new Date()) {
+    const cutoff = new Date(
+      now.getTime() - this.archiveRetentionDays * 24 * 60 * 60 * 1000,
+    );
+    return this.repository.client.supportTicket.updateMany({
+      where: {
+        status: { in: ["RESOLVED", "CLOSED", "REJECTED"] },
+        resolvedAt: { lte: cutoff },
+        archivedAt: null,
+      },
+      data: { archivedAt: now },
+    });
+  }
+
+  async archiveTicket(id: string) {
+    const ticket = await this.get(id);
+    if (!["RESOLVED", "CLOSED", "REJECTED"].includes(ticket.status)) {
+      throw new ConflictError("Only completed support tickets can be archived");
+    }
+    if (ticket.archivedAt) {
+      throw new ConflictError("Support ticket is already archived");
+    }
+    return this.repository.client.supportTicket.update({
+      where: { id },
+      data: { archivedAt: new Date() },
+      select: { id: true, ticketNumber: true, status: true, archivedAt: true },
+    });
+  }
+
+  async restoreArchivedTicket(id: string) {
+    const ticket = await this.get(id);
+    if (!ticket.archivedAt) {
+      throw new ConflictError("Support ticket is not archived");
+    }
+    return this.repository.client.supportTicket.update({
+      where: { id },
+      data: { archivedAt: null },
+      select: { id: true, ticketNumber: true, status: true, archivedAt: true },
+    });
+  }
+
+  async list(
     page: number,
     limit: number,
     status?: SupportTicketStatus,
     type?: SupportTicketType,
     search?: string,
+    archived = false,
   ) {
+    await this.archiveExpiredTickets();
     const normalizedSearch = search?.trim();
     const where = {
+      archivedAt: archived ? { not: null } : null,
       ...(status ? { status } : {}),
       ...(type ? { type } : {}),
       ...(normalizedSearch
@@ -224,19 +269,25 @@ export class SupportService {
   }
 
   async summary() {
-    const [total, statusGroups, typeGroups] = await Promise.all([
-      this.repository.client.supportTicket.count(),
+    await this.archiveExpiredTickets();
+    const activeWhere = { archivedAt: null };
+    const [total, archived, statusGroups, typeGroups] = await Promise.all([
+      this.repository.client.supportTicket.count({ where: activeWhere }),
+      this.repository.client.supportTicket.count({ where: { archivedAt: { not: null } } }),
       this.repository.client.supportTicket.groupBy({
         by: ["status"],
+        where: activeWhere,
         _count: { _all: true },
       }),
       this.repository.client.supportTicket.groupBy({
         by: ["type"],
+        where: activeWhere,
         _count: { _all: true },
       }),
     ]);
     return {
       total,
+      archived,
       byStatus: Object.fromEntries(
         statusGroups.map((group) => [group.status, group._count._all]),
       ),
@@ -329,14 +380,22 @@ export class SupportService {
           "Assignee must be an active support agent or administrator",
         );
     }
+    const terminal = ["RESOLVED", "CLOSED", "REJECTED"].includes(status);
     return this.repository.client.supportTicket.update({
       where: { id },
-      data: { status, ...(assignedToId ? { assignedToId } : {}) },
+      data: {
+        status,
+        resolvedAt: terminal ? new Date() : null,
+        archivedAt: null,
+        ...(assignedToId ? { assignedToId } : {}),
+      },
       select: {
         id: true,
         ticketNumber: true,
         status: true,
         assignedToId: true,
+        resolvedAt: true,
+        archivedAt: true,
         updatedAt: true,
       },
     });

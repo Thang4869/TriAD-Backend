@@ -330,7 +330,7 @@ jobs:
   production-image-smoke:
     name: Production Image Runtime Smoke
     runs-on: ubuntu-latest
-    needs: [build]
+    # Builds directly from the checked-out source; independent of the app build job.
     timeout-minutes: 20
     permissions:
       contents: read

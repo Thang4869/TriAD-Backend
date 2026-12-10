@@ -297,11 +297,11 @@ export class AuthController {
   });
 
   googleCallback = async (req: Request, res: Response) => {
-    this.handleOAuthCallback("google", req, res);
+    await this.handleOAuthCallback("google", req, res);
   };
 
   facebookCallback = async (req: Request, res: Response) => {
-    this.handleOAuthCallback("facebook", req, res);
+    await this.handleOAuthCallback("facebook", req, res);
   };
 
   private async handleOAuthCallback(

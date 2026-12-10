@@ -13,6 +13,7 @@ function createTokenStore(): TokenStorePort {
     get: async () => null,
     set: async () => undefined,
     delete: async () => undefined,
+    deleteIfValue: async () => false,
     getAndDelete: async () => null,
     setIfAbsent: async () => true,
     incrementWithExpiry: async () => 1,

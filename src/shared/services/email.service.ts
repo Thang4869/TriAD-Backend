@@ -96,6 +96,29 @@ export class EmailService {
     );
   }
 
+  async sendSupportTicketReply(
+    user: { email: string; name: string },
+    ticket: { ticketNumber: string; subject: string },
+    reply: { body: string },
+    idempotencyKey: string,
+  ): Promise<void> {
+    await this.enqueueWithRetry(
+      "support-ticket-reply",
+      {
+        to: user.email,
+        subject: `TriAD đã phản hồi phiếu hỗ trợ ${ticket.ticketNumber}`,
+        template: "support-ticket-reply",
+        data: {
+          name: user.name,
+          ticketNumber: ticket.ticketNumber,
+          ticketSubject: ticket.subject,
+          replyBody: reply.body,
+        },
+      },
+      idempotencyKey,
+    );
+  }
+
   private async enqueueWithRetry(
     jobName: string,
     payload: Record<string, unknown>,

@@ -88,6 +88,18 @@ export const processEmail = async (job: { data: EmailJobData }) => {
       <p>Hãy dùng mã phiếu cùng mã truy cập bí mật được hiển thị một lần trên trang tạo phiếu để tra cứu tiến độ.</p>
       <p>Vì lý do bảo mật, email này không chứa mã truy cập bí mật.</p>
     `;
+  } else if (template === "support-ticket-reply") {
+    const ticketNumber = escapeHtml(data?.ticketNumber);
+    const ticketSubject = escapeHtml(data?.ticketSubject);
+    const replyBody = escapeHtml(data?.replyBody).replace(/\r?\n/g, "<br>");
+    html = `
+      <h1>TriAD đã phản hồi yêu cầu hỗ trợ</h1>
+      <p>Xin chào ${name},</p>
+      <p>Đội ngũ hỗ trợ đã phản hồi phiếu <strong>${ticketNumber}</strong>.</p>
+      <p><strong>Yêu cầu:</strong> ${ticketSubject}</p>
+      <div style="margin:20px 0;padding:16px;border:1px solid #e2e8f0;border-radius:12px;white-space:normal">${replyBody}</div>
+      <p>Bạn có thể đăng nhập hoặc sử dụng trang Support để tiếp tục trao đổi về yêu cầu này.</p>
+    `;
   }
 
   await transporter.sendMail({

@@ -77,6 +77,31 @@ describe("email.job", () => {
     );
   });
 
+  it("should send support-ticket-reply template with escaped requester content", async () => {
+    await processEmail({
+      data: {
+        to: "customer@test.com",
+        subject: "Support reply",
+        template: "support-ticket-reply",
+        data: {
+          name: "Customer",
+          ticketNumber: "SUP-2026-ABCD1234",
+          ticketSubject: "Account help",
+          replyBody:
+            "<script>alert(1)</script>" +
+            String.fromCharCode(10) +
+            "We reviewed your request.",
+        },
+      },
+    });
+    const transporter = (nodemailer.createTransport as any).mock.results[0]
+      .value;
+    const html = transporter.sendMail.mock.lastCall[0].html as string;
+    expect(html).toContain("SUP-2026-ABCD1234");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;<br>");
+    expect(html).not.toContain("<script>");
+  });
+
   it("should send verify-email template", async () => {
     const job = {
       data: {

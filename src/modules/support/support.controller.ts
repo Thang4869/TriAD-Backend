@@ -48,6 +48,23 @@ const staffReplySchema = z.object({
   body: z.string().trim().min(2).max(4000),
   isInternal: z.boolean().default(false),
 });
+const listQuerySchema = z.object({
+  status: z
+    .enum([
+      "OPEN",
+      "IN_PROGRESS",
+      "WAITING_FOR_USER",
+      "APPROVED",
+      "REJECTED",
+      "RESOLVED",
+      "CLOSED",
+    ])
+    .optional(),
+  type: z
+    .enum(["ACCOUNT_RECOVERY", "ORDER_REFUND", "RETURN", "VOUCHER", "OTHER"])
+    .optional(),
+  search: z.string().trim().max(120).optional(),
+});
 const agentAccessSchema = z.object({
   email: z.string().email().max(254),
   enabled: z.boolean(),
@@ -98,11 +115,24 @@ export class SupportController {
   list = asyncHandler(async (req: Request, res: Response) => {
     const page = Math.max(1, Number(req.query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
-    const status =
-      typeof req.query.status === "string"
-        ? (req.query.status as Parameters<SupportService["list"]>[2])
-        : undefined;
-    sendSuccess(res, await this.service.list(page, limit, status));
+    const filters = listQuerySchema.parse({
+      status: req.query.status,
+      type: req.query.type,
+      search: req.query.search,
+    });
+    sendSuccess(
+      res,
+      await this.service.list(
+        page,
+        limit,
+        filters.status,
+        filters.type,
+        filters.search,
+      ),
+    );
+  });
+  summary = asyncHandler(async (_req: Request, res: Response) => {
+    sendSuccess(res, await this.service.summary());
   });
   get = asyncHandler(async (req: Request, res: Response) =>
     sendSuccess(res, await this.service.get(req.params.id)),

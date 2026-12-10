@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { logger } from "@core/logger/winston";
 import type { EmailService } from "@shared/services/email.service";
 import type { SupportRepository } from "@modules/support/application/ports/support.repository.port";
 import {
@@ -25,7 +26,7 @@ export class SupportService {
     private readonly repository: SupportRepository,
     private readonly emailService: Pick<
       EmailService,
-      "sendSupportTicketCreated"
+      "sendSupportTicketCreated" | "sendSupportTicketReply"
     >,
   ) {}
   async create(input: {
@@ -134,8 +135,60 @@ export class SupportService {
     return { ticketNumber };
   }
 
-  list(page: number, limit: number, status?: SupportTicketStatus) {
-    const where = status ? { status } : {};
+  list(
+    page: number,
+    limit: number,
+    status?: SupportTicketStatus,
+    type?: SupportTicketType,
+    search?: string,
+  ) {
+    const normalizedSearch = search?.trim();
+    const where = {
+      ...(status ? { status } : {}),
+      ...(type ? { type } : {}),
+      ...(normalizedSearch
+        ? {
+            OR: [
+              {
+                ticketNumber: {
+                  contains: normalizedSearch,
+                  mode: "insensitive" as const,
+                },
+              },
+              {
+                requesterName: {
+                  contains: normalizedSearch,
+                  mode: "insensitive" as const,
+                },
+              },
+              {
+                requesterEmail: {
+                  contains: normalizedSearch,
+                  mode: "insensitive" as const,
+                },
+              },
+              {
+                requesterPhone: {
+                  contains: normalizedSearch,
+                  mode: "insensitive" as const,
+                },
+              },
+              {
+                relatedEmail: {
+                  contains: normalizedSearch,
+                  mode: "insensitive" as const,
+                },
+              },
+              {
+                subject: {
+                  contains: normalizedSearch,
+                  mode: "insensitive" as const,
+                },
+              },
+            ],
+          }
+        : {}),
+    };
     return this.repository.client
       .$transaction([
         this.repository.client.supportTicket.findMany({
@@ -148,10 +201,14 @@ export class SupportService {
             ticketNumber: true,
             requesterName: true,
             requesterEmail: true,
+            requesterPhone: true,
+            relatedEmail: true,
+            orderNumber: true,
             type: true,
             subject: true,
             status: true,
             createdAt: true,
+            updatedAt: true,
             assignedToId: true,
           },
         }),
@@ -164,6 +221,29 @@ export class SupportService {
         limit,
         totalPages: Math.ceil(total / limit),
       }));
+  }
+
+  async summary() {
+    const [total, statusGroups, typeGroups] = await Promise.all([
+      this.repository.client.supportTicket.count(),
+      this.repository.client.supportTicket.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+      }),
+      this.repository.client.supportTicket.groupBy({
+        by: ["type"],
+        _count: { _all: true },
+      }),
+    ]);
+    return {
+      total,
+      byStatus: Object.fromEntries(
+        statusGroups.map((group) => [group.status, group._count._all]),
+      ),
+      byType: Object.fromEntries(
+        typeGroups.map((group) => [group.type, group._count._all]),
+      ),
+    };
   }
 
   async get(id: string) {
@@ -183,8 +263,19 @@ export class SupportService {
     body: string,
     isInternal: boolean,
   ) {
-    await this.get(id);
-    await this.repository.client.supportTicketMessage.create({
+    const ticket = await this.repository.client.supportTicket.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        ticketNumber: true,
+        subject: true,
+        requesterName: true,
+        requesterEmail: true,
+      },
+    });
+    if (!ticket) throw new ResourceNotFoundError("Support request not found");
+
+    const message = await this.repository.client.supportTicketMessage.create({
       data: {
         ticketId: id,
         authorId,
@@ -192,8 +283,29 @@ export class SupportService {
         body: body.trim(),
         isInternal,
       },
+      select: { id: true },
     });
-    return this.get(id);
+
+    let emailSent = false;
+    if (!isInternal) {
+      try {
+        await this.emailService.sendSupportTicketReply(
+          { email: ticket.requesterEmail, name: ticket.requesterName },
+          { ticketNumber: ticket.ticketNumber, subject: ticket.subject },
+          { body: body.trim() },
+          `support-ticket-reply-${message.id}`,
+        );
+        emailSent = true;
+      } catch (error) {
+        logger.warn("Support reply saved but email enqueue failed", {
+          ticketId: id,
+          messageId: message.id,
+          error: error instanceof Error ? error.message : "unknown",
+        });
+      }
+    }
+
+    return { ...(await this.get(id)), emailSent };
   }
 
   async updateStatus(

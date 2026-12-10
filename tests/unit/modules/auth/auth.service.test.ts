@@ -72,6 +72,7 @@ const createTokenStore = () => ({
   get: vi.fn().mockResolvedValue(null),
   set: vi.fn().mockResolvedValue(undefined),
   delete: vi.fn().mockResolvedValue(undefined),
+  deleteIfValue: vi.fn().mockResolvedValue(true),
   getAndDelete: vi.fn().mockResolvedValue("user-id"),
   setIfAbsent: vi.fn().mockResolvedValue(true),
   incrementWithExpiry: vi.fn().mockResolvedValue(1),
@@ -1195,6 +1196,39 @@ describe("AuthService", () => {
         expect.stringMatching(/^auth:password-reset:otp:/),
       );
       expect(repository.findUserById).not.toHaveBeenCalled();
+    });
+
+    it("rejects concurrent OTP verification when another request owns the lock", async () => {
+      tokenStore.setIfAbsent.mockResolvedValueOnce(false);
+
+      await expect(
+        service.verifyPasswordResetCode({
+          email: baseUser.email,
+          code: "123456",
+        }),
+      ).rejects.toThrow("Verification is already in progress");
+
+      expect(tokenStore.get).not.toHaveBeenCalled();
+      expect(tokenStore.incrementWithExpiry).not.toHaveBeenCalled();
+      expect(tokenStore.deleteIfValue).not.toHaveBeenCalled();
+    });
+
+    it("releases the verification lock after an incorrect OTP", async () => {
+      tokenStore.get.mockResolvedValue(
+        JSON.stringify({ userId: baseUser.id, codeHash: "a".repeat(64) }),
+      );
+
+      await expect(
+        service.verifyPasswordResetCode({
+          email: baseUser.email,
+          code: "999999",
+        }),
+      ).rejects.toBeInstanceOf(AuthenticationError);
+
+      expect(tokenStore.deleteIfValue).toHaveBeenCalledWith(
+        expect.stringMatching(/^auth:password-reset:verify-lock:/),
+        expect.any(String),
+      );
     });
 
     it("locks the OTP after five incorrect attempts", async () => {

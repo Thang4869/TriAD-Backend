@@ -171,6 +171,9 @@ export class AuthService {
     const emailDigest = crypto.createHash("sha256").update(email).digest("hex");
     const otpKey = "auth:password-reset:otp:" + emailDigest;
     const attemptsKey = "auth:password-reset:attempts:" + emailDigest;
+    const currentAttempts = Number((await this.tokenStore.get(attemptsKey)) ?? "0");
+    if (currentAttempts >= 5) return { message: genericMessage };
+    await this.tokenStore.setIfAbsent(attemptsKey, "0", 10 * 60);
     const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, "0");
     const codeHash = crypto
       .createHmac("sha256", config.JWT_ACCESS_SECRET)
@@ -186,7 +189,6 @@ export class AuthService {
         }),
         10 * 60,
       );
-      await this.tokenStore.set(attemptsKey, "0", 10 * 60);
       await this.emailService.sendPasswordResetCode(
         { email: user.email, firstName: user.firstName },
         code,
@@ -196,10 +198,7 @@ export class AuthService {
           crypto.randomBytes(16).toString("hex"),
       );
     } catch (error) {
-      await Promise.allSettled([
-        this.tokenStore.delete(otpKey),
-        this.tokenStore.delete(attemptsKey),
-      ]);
+      await Promise.allSettled([this.tokenStore.delete(otpKey)]);
       logger.warn("Password reset email could not be queued", {
         action: "AUTH_PASSWORD_RESET_EMAIL_FAILED",
         emailDigest,
@@ -221,6 +220,11 @@ export class AuthService {
     const attemptsKey = "auth:password-reset:attempts:" + emailDigest;
     const challengeRaw = await this.tokenStore.get(otpKey);
     if (!challengeRaw) {
+      throw new AuthenticationError("Invalid or expired verification code");
+    }
+    const currentAttempts = Number((await this.tokenStore.get(attemptsKey)) ?? "0");
+    if (currentAttempts >= 5) {
+      await this.tokenStore.delete(otpKey);
       throw new AuthenticationError("Invalid or expired verification code");
     }
 
@@ -256,10 +260,7 @@ export class AuthService {
         10 * 60,
       );
       if (attempts >= 5) {
-        await Promise.all([
-          this.tokenStore.delete(otpKey),
-          this.tokenStore.delete(attemptsKey),
-        ]);
+        await this.tokenStore.delete(otpKey);
       }
       throw new AuthenticationError("Invalid or expired verification code");
     }
@@ -281,10 +282,7 @@ export class AuthService {
           10 * 60,
         );
         if (attempts >= 5) {
-          await Promise.all([
-            this.tokenStore.delete(otpKey),
-            this.tokenStore.delete(attemptsKey),
-          ]);
+          await this.tokenStore.delete(otpKey);
         }
         throw error;
       }

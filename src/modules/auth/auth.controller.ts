@@ -304,7 +304,7 @@ export class AuthController {
     this.handleOAuthCallback("facebook", req, res);
   };
 
-  private handleOAuthCallback(
+  private async handleOAuthCallback(
     provider: "google" | "facebook",
     req: Request,
     res: Response,

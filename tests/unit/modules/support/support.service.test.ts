@@ -10,7 +10,14 @@ const { prismaMock, txMock } = vi.hoisted(() => {
   };
   const prismaMock = {
     $transaction: vi.fn(),
-    supportTicket: { create: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    supportTicket: {
+      create: vi.fn(),
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn(),
+      count: vi.fn(),
+      groupBy: vi.fn(),
+    },
     supportTicketMessage: { create: vi.fn() },
     user: { findUnique: vi.fn(), update: vi.fn() },
   };
@@ -21,6 +28,7 @@ vi.mock("@core/database/prisma", () => ({ default: prismaMock }));
 
 const emailServiceMock = {
   sendSupportTicketCreated: vi.fn().mockResolvedValue(undefined),
+  sendSupportTicketReply: vi.fn().mockResolvedValue(undefined),
 };
 const createService = () =>
   new SupportService({ client: prismaMock } as never, emailServiceMock);
@@ -34,6 +42,7 @@ describe("SupportService public ticket access and account recovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     emailServiceMock.sendSupportTicketCreated.mockResolvedValue(undefined);
+    emailServiceMock.sendSupportTicketReply.mockResolvedValue(undefined);
     prismaMock.$transaction.mockImplementation(
       (callback: (tx: typeof txMock) => unknown) => callback(txMock),
     );
@@ -260,6 +269,163 @@ describe("SupportService public ticket access and account recovery", () => {
       }),
     );
   });
+  it("filters the ticket queue by status, type, and requester identity fields", async () => {
+    prismaMock.$transaction.mockResolvedValueOnce([[], 0]);
+
+    await createService().list(
+      1,
+      20,
+      "OPEN",
+      "ACCOUNT_RECOVERY",
+      "contact@example.com",
+    );
+
+    expect(prismaMock.supportTicket.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: "OPEN",
+          type: "ACCOUNT_RECOVERY",
+          OR: expect.arrayContaining([
+            {
+              requesterEmail: {
+                contains: "contact@example.com",
+                mode: "insensitive",
+              },
+            },
+            {
+              requesterPhone: {
+                contains: "contact@example.com",
+                mode: "insensitive",
+              },
+            },
+          ]),
+        }),
+        take: 20,
+        skip: 0,
+      }),
+    );
+  });
+
+  it("returns global ticket counts grouped by status and type", async () => {
+    prismaMock.supportTicket.count.mockResolvedValue(12);
+    prismaMock.supportTicket.groupBy
+      .mockResolvedValueOnce([
+        { status: "OPEN", _count: { _all: 4 } },
+        { status: "IN_PROGRESS", _count: { _all: 3 } },
+      ])
+      .mockResolvedValueOnce([
+        { type: "ACCOUNT_RECOVERY", _count: { _all: 5 } },
+        { type: "ORDER_REFUND", _count: { _all: 7 } },
+      ]);
+
+    await expect(createService().summary()).resolves.toEqual({
+      total: 12,
+      byStatus: { OPEN: 4, IN_PROGRESS: 3 },
+      byType: { ACCOUNT_RECOVERY: 5, ORDER_REFUND: 7 },
+    });
+  });
+
+  it("sends public staff replies to the ticket requester by email", async () => {
+    prismaMock.supportTicket.findUnique
+      .mockResolvedValueOnce({
+        id: "ticket-1",
+        ticketNumber: "SUP-2026-ABCD1234",
+        subject: "Account help",
+        requesterName: "Test User",
+        requesterEmail: "test@example.com",
+      })
+      .mockResolvedValueOnce({
+        id: "ticket-1",
+        ticketNumber: "SUP-2026-ABCD1234",
+        accessTokenHash: "hidden",
+        messages: [],
+      });
+    prismaMock.supportTicketMessage.create.mockResolvedValue({
+      id: "message-1",
+    });
+
+    const result = await createService().staffReply(
+      "ticket-1",
+      "admin-1",
+      "admin@example.com",
+      "We reviewed your request.",
+      false,
+    );
+
+    expect(emailServiceMock.sendSupportTicketReply).toHaveBeenCalledWith(
+      { email: "test@example.com", name: "Test User" },
+      { ticketNumber: "SUP-2026-ABCD1234", subject: "Account help" },
+      { body: "We reviewed your request." },
+      "support-ticket-reply-message-1",
+    );
+    expect(result.emailSent).toBe(true);
+  });
+
+  it("does not email customers for internal staff notes", async () => {
+    prismaMock.supportTicket.findUnique
+      .mockResolvedValueOnce({
+        id: "ticket-1",
+        ticketNumber: "SUP-2026-ABCD1234",
+        subject: "Account help",
+        requesterName: "Test User",
+        requesterEmail: "test@example.com",
+      })
+      .mockResolvedValueOnce({
+        id: "ticket-1",
+        ticketNumber: "SUP-2026-ABCD1234",
+        accessTokenHash: "hidden",
+        messages: [],
+      });
+    prismaMock.supportTicketMessage.create.mockResolvedValue({
+      id: "message-2",
+    });
+
+    const result = await createService().staffReply(
+      "ticket-1",
+      "admin-1",
+      "admin@example.com",
+      "Please verify the account first.",
+      true,
+    );
+
+    expect(emailServiceMock.sendSupportTicketReply).not.toHaveBeenCalled();
+    expect(result.emailSent).toBe(false);
+  });
+
+  it("keeps the staff reply saved and reports email delivery failure", async () => {
+    prismaMock.supportTicket.findUnique
+      .mockResolvedValueOnce({
+        id: "ticket-1",
+        ticketNumber: "SUP-2026-ABCD1234",
+        subject: "Account help",
+        requesterName: "Test User",
+        requesterEmail: "test@example.com",
+      })
+      .mockResolvedValueOnce({
+        id: "ticket-1",
+        ticketNumber: "SUP-2026-ABCD1234",
+        accessTokenHash: "hidden",
+        messages: [],
+      });
+    prismaMock.supportTicketMessage.create.mockResolvedValue({
+      id: "message-3",
+    });
+    emailServiceMock.sendSupportTicketReply.mockRejectedValueOnce(
+      new Error("queue unavailable"),
+    );
+
+    const result = await createService().staffReply(
+      "ticket-1",
+      "admin-1",
+      "admin@example.com",
+      "We reviewed your request.",
+      false,
+    );
+
+    expect(result.emailSent).toBe(false);
+    expect(prismaMock.supportTicketMessage.create).toHaveBeenCalledOnce();
+  });
+
   it("allows an administrator to grant support access to an active user", async () => {
     prismaMock.user.findUnique.mockResolvedValue({
       id: "user-2",

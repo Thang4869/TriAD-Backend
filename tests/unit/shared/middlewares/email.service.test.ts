@@ -88,6 +88,33 @@ describe("EmailService", () => {
       );
     });
   });
+
+  describe("sendSupportTicketReply", () => {
+    it("queues the public staff response to the ticket requester", async () => {
+      const queue = createEmailQueue();
+      const service = new EmailService(queue);
+      await service.sendSupportTicketReply(
+        { email: "customer@test.com", name: "Customer" },
+        { ticketNumber: "SUP-2026-ABCD1234", subject: "Account help" },
+        { body: "We have reviewed your request." },
+        "support-ticket-reply-message-1",
+      );
+      expect(queue.enqueue).toHaveBeenCalledWith(
+        "support-ticket-reply",
+        expect.objectContaining({
+          to: "customer@test.com",
+          template: "support-ticket-reply",
+          data: {
+            name: "Customer",
+            ticketNumber: "SUP-2026-ABCD1234",
+            ticketSubject: "Account help",
+            replyBody: "We have reviewed your request.",
+          },
+        }),
+        { idempotencyKey: "support-ticket-reply-message-1" },
+      );
+    });
+  });
   describe("sendVerificationEmail", () => {
     it("forwards stable idempotency key for durable outbox delivery", async () => {
       const queue = createEmailQueue();

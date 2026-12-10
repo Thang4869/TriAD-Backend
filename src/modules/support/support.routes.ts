@@ -9,6 +9,7 @@ publicRouter.post("/tickets/reply", supportController.publicReply);
 
 const staffRouter = Router();
 staffRouter.use(authMiddleware, requireRole("ADMIN", "SUPPORT"));
+staffRouter.get("/summary", supportController.summary);
 staffRouter.get("/", supportController.list);
 staffRouter.put("/agents", requireAdmin, supportController.setAgentAccess);
 staffRouter.get("/:id", supportController.get);

@@ -218,6 +218,21 @@ export class AuthService {
     const emailDigest = crypto.createHash("sha256").update(email).digest("hex");
     const otpKey = "auth:password-reset:otp:" + emailDigest;
     const attemptsKey = "auth:password-reset:attempts:" + emailDigest;
+    const verificationLockKey =
+      "auth:password-reset:verify-lock:" + emailDigest;
+    const verificationLockOwner = crypto.randomBytes(16).toString("hex");
+    const lockAcquired = await this.tokenStore.setIfAbsent(
+      verificationLockKey,
+      verificationLockOwner,
+      30,
+    );
+    if (!lockAcquired) {
+      throw new AuthenticationError(
+        "Verification is already in progress. Please try again.",
+      );
+    }
+
+    try {
     const challengeRaw = await this.tokenStore.get(otpKey);
     if (!challengeRaw) {
       throw new AuthenticationError("Invalid or expired verification code");
@@ -305,8 +320,24 @@ export class AuthService {
       5 * 60,
     );
     return { resetToken };
+    } finally {
+      try {
+        await this.tokenStore.deleteIfValue(
+          verificationLockKey,
+          verificationLockOwner,
+        );
+      } catch (lockCleanupError) {
+        logger.warn("Password reset verification lock will expire automatically", {
+          action: "AUTH_PASSWORD_RESET_VERIFY_LOCK_CLEANUP_FAILED",
+          emailDigest,
+          error:
+            lockCleanupError instanceof Error
+              ? lockCleanupError.message
+              : "UNKNOWN_ERROR",
+        });
+      }
+    }
   }
-
   async completePasswordReset(
     resetToken: string,
     password: string,

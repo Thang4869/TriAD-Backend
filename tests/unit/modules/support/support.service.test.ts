@@ -267,7 +267,11 @@ describe("SupportService public ticket access and account recovery", () => {
     expect(txMock.supportTicket.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "ticket-1" },
-        data: { status: "RESOLVED" },
+        data: expect.objectContaining({
+          status: "RESOLVED",
+          resolvedAt: expect.any(Date),
+          archivedAt: null,
+        }),
       }),
     );
   });

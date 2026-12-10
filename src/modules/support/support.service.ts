@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import config from "@config";
 import { logger } from "@core/logger/winston";
 import type { EmailService } from "@shared/services/email.service";
 import type { SupportRepository } from "@modules/support/application/ports/support.repository.port";
@@ -28,7 +29,7 @@ export class SupportService {
       EmailService,
       "sendSupportTicketCreated" | "sendSupportTicketReply"
     >,
-    private readonly archiveRetentionDays = 30,
+    private readonly archiveRetentionDays = config.SUPPORT_TICKET_ARCHIVE_RETENTION_DAYS,
   ) {}
   async create(input: {
     name: string;

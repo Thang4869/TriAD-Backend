@@ -233,65 +233,43 @@ export class AuthService {
     }
 
     try {
-    const challengeRaw = await this.tokenStore.get(otpKey);
-    if (!challengeRaw) {
-      throw new AuthenticationError("Invalid or expired verification code");
-    }
-    const currentAttempts = Number((await this.tokenStore.get(attemptsKey)) ?? "0");
-    if (currentAttempts >= 5) {
-      await this.tokenStore.delete(otpKey);
-      throw new AuthenticationError("Invalid or expired verification code");
-    }
-
-    let challenge: { userId: string; codeHash: string };
-    try {
-      challenge = JSON.parse(challengeRaw);
-    } catch {
-      await this.tokenStore.delete(otpKey);
-      throw new AuthenticationError("Invalid or expired verification code");
-    }
-    if (
-      !challenge ||
-      typeof challenge.userId !== "string" ||
-      typeof challenge.codeHash !== "string" ||
-      !/^[a-f0-9]{64}$/i.test(challenge.codeHash)
-    ) {
-      await this.tokenStore.delete(otpKey);
-      throw new AuthenticationError("Invalid or expired verification code");
-    }
-
-    const submittedHash = crypto
-      .createHmac("sha256", config.JWT_ACCESS_SECRET)
-      .update("triad:password-reset:v1:" + challenge.userId + ":" + input.code)
-      .digest("hex");
-    const expected = Buffer.from(challenge.codeHash, "hex");
-    const submitted = Buffer.from(submittedHash, "hex");
-    const validCode =
-      expected.length === submitted.length &&
-      crypto.timingSafeEqual(expected, submitted);
-    if (!validCode) {
-      const attempts = await this.tokenStore.incrementWithExpiry(
-        attemptsKey,
-        10 * 60,
-      );
-      if (attempts >= 5) {
-        await this.tokenStore.delete(otpKey);
+      const challengeRaw = await this.tokenStore.get(otpKey);
+      if (!challengeRaw) {
+        throw new AuthenticationError("Invalid or expired verification code");
       }
-      throw new AuthenticationError("Invalid or expired verification code");
-    }
+      const currentAttempts = Number((await this.tokenStore.get(attemptsKey)) ?? "0");
+      if (currentAttempts >= 5) {
+        await this.tokenStore.delete(otpKey);
+        throw new AuthenticationError("Invalid or expired verification code");
+      }
 
-    const user = await this.repository.findUserById(challenge.userId);
-    if (!user || user.isSuspended || user.deletedAt || !user.isVerified) {
-      throw new AuthenticationError("Account is unavailable");
-    }
-    if (user.is2FAEnabled) {
-      if (!input.totpCode) return { requires2FA: true };
+      let challenge: { userId: string; codeHash: string };
       try {
-        await this.twoFactorService.verifyRecoveryTOTP(
-          challenge.userId,
-          input.totpCode,
-        );
-      } catch (error) {
+        challenge = JSON.parse(challengeRaw);
+      } catch {
+        await this.tokenStore.delete(otpKey);
+        throw new AuthenticationError("Invalid or expired verification code");
+      }
+      if (
+        !challenge ||
+        typeof challenge.userId !== "string" ||
+        typeof challenge.codeHash !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(challenge.codeHash)
+      ) {
+        await this.tokenStore.delete(otpKey);
+        throw new AuthenticationError("Invalid or expired verification code");
+      }
+
+      const submittedHash = crypto
+        .createHmac("sha256", config.JWT_ACCESS_SECRET)
+        .update("triad:password-reset:v1:" + challenge.userId + ":" + input.code)
+        .digest("hex");
+      const expected = Buffer.from(challenge.codeHash, "hex");
+      const submitted = Buffer.from(submittedHash, "hex");
+      const validCode =
+        expected.length === submitted.length &&
+        crypto.timingSafeEqual(expected, submitted);
+      if (!validCode) {
         const attempts = await this.tokenStore.incrementWithExpiry(
           attemptsKey,
           10 * 60,
@@ -299,27 +277,50 @@ export class AuthService {
         if (attempts >= 5) {
           await this.tokenStore.delete(otpKey);
         }
-        throw error;
+        throw new AuthenticationError("Invalid or expired verification code");
       }
-    }
 
-    const consumed = await this.tokenStore.getAndDelete(otpKey);
-    if (consumed !== challengeRaw) {
-      throw new AuthenticationError("Verification code has already been used");
-    }
-    await this.tokenStore.delete(attemptsKey);
+      const user = await this.repository.findUserById(challenge.userId);
+      if (!user || user.isSuspended || user.deletedAt || !user.isVerified) {
+        throw new AuthenticationError("Account is unavailable");
+      }
+      if (user.is2FAEnabled) {
+        if (!input.totpCode) return { requires2FA: true };
+        try {
+          await this.twoFactorService.verifyRecoveryTOTP(
+            challenge.userId,
+            input.totpCode,
+          );
+        } catch (error) {
+          const attempts = await this.tokenStore.incrementWithExpiry(
+            attemptsKey,
+            10 * 60,
+          );
+          if (attempts >= 5) {
+            await this.tokenStore.delete(otpKey);
+          }
+          throw error;
+        }
+      }
 
-    const resetToken = crypto.randomBytes(32).toString("hex");
-    const resetTokenDigest = crypto
-      .createHash("sha256")
-      .update(resetToken)
-      .digest("hex");
-    await this.tokenStore.set(
-      "auth:password-reset:verified:" + resetTokenDigest,
-      user.id,
-      5 * 60,
-    );
-    return { resetToken };
+      const consumed = await this.tokenStore.getAndDelete(otpKey);
+      if (consumed !== challengeRaw) {
+        throw new AuthenticationError("Verification code has already been used");
+      }
+      await this.tokenStore.delete(attemptsKey);
+
+      const resetToken = crypto.randomBytes(32).toString("hex");
+      const resetTokenDigest = crypto
+        .createHash("sha256")
+        .update(resetToken)
+        .digest("hex");
+      await this.tokenStore.set(
+        "auth:password-reset:verified:" + resetTokenDigest,
+        user.id,
+        5 * 60,
+      );
+      return { resetToken };
+
     } finally {
       try {
         await this.tokenStore.deleteIfValue(
@@ -338,6 +339,7 @@ export class AuthService {
       }
     }
   }
+
   async completePasswordReset(
     resetToken: string,
     password: string,

@@ -8,6 +8,7 @@ import {
   totpIpRateLimiter,
   totpDisableRateLimiter,
   refreshRateLimiter,
+  passwordResetRateLimiter,
 } from "@shared/middlewares/rate-limit.middleware";
 import { csrfProtection } from "@shared/middlewares/csrf.middleware";
 import { authController } from "@/container";
@@ -22,6 +23,9 @@ import {
   disable2FASchema,
   verifyEmailSchema,
   resendVerificationSchema,
+  requestPasswordResetSchema,
+  verifyPasswordResetCodeSchema,
+  completePasswordResetSchema,
 } from "./dto";
 
 const router = Router();
@@ -73,6 +77,27 @@ router.post(
   authRateLimiter,
   validate(resendVerificationSchema),
   authController.resendVerification,
+);
+router.post(
+  "/password-reset/request",
+  authIpRateLimiter,
+  passwordResetRateLimiter,
+  validate(requestPasswordResetSchema),
+  authController.requestPasswordReset,
+);
+router.post(
+  "/password-reset/verify",
+  authIpRateLimiter,
+  passwordResetRateLimiter,
+  validate(verifyPasswordResetCodeSchema),
+  authController.verifyPasswordResetCode,
+);
+router.post(
+  "/password-reset/complete",
+  authIpRateLimiter,
+  passwordResetRateLimiter,
+  validate(completePasswordResetSchema),
+  authController.completePasswordReset,
 );
 router.post(
   "/login",

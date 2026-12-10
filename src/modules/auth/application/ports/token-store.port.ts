@@ -5,6 +5,8 @@ export interface TokenStorePort {
 
   delete(key: string): Promise<void>;
 
+  deleteIfValue(key: string, expectedValue: string): Promise<boolean>;
+
   getAndDelete(key: string): Promise<string | null>;
 
   setIfAbsent(
@@ -12,4 +14,6 @@ export interface TokenStorePort {
     value: string,
     expiresInSeconds: number,
   ): Promise<boolean>;
+
+  incrementWithExpiry(key: string, expiresInSeconds: number): Promise<number>;
 }

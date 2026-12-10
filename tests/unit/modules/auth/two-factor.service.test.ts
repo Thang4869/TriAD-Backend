@@ -36,6 +36,7 @@ function setup(userResult: unknown = user, accepted = true) {
   } as unknown as TokenService;
   const tokenStore = {
     setIfAbsent: vi.fn().mockResolvedValue(accepted),
+    incrementWithExpiry: vi.fn().mockResolvedValue(1),
   } as unknown as TokenStorePort;
   return {
     service: new TwoFactorService(repository, tokenService, tokenStore),
@@ -270,5 +271,39 @@ describe("TwoFactorService successful and fallback paths", () => {
       90,
     );
     expect(tokenService.generateTokens).toHaveBeenCalledWith(user);
+  });
+  it("verifies an email-recovery TOTP and prevents replay", async () => {
+    const { service, tokenStore, tokenService } = setup(user, true);
+
+    await expect(
+      service.verifyRecoveryTOTP("user-1", validCode()),
+    ).resolves.toBeUndefined();
+
+    expect(tokenStore.setIfAbsent).toHaveBeenCalledWith(
+      expect.stringMatching(/^auth:2fa:totp:user-1:\d+$/),
+      "1",
+      90,
+    );
+    expect(tokenService.generateTokens).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid or replayed recovery TOTP", async () => {
+    const invalid = setup(user, true);
+    await expect(
+      invalid.service.verifyRecoveryTOTP("user-1", "000000"),
+    ).rejects.toBeInstanceOf(AuthenticationError);
+
+    const replayed = setup(user, false);
+    await expect(
+      replayed.service.verifyRecoveryTOTP("user-1", validCode()),
+    ).rejects.toThrow("already used");
+  });
+
+  it("does not allow recovery TOTP when 2FA is no longer enabled", async () => {
+    const { service, tokenStore } = setup({ ...user, is2FAEnabled: false });
+    await expect(
+      service.verifyRecoveryTOTP("user-1", validCode()),
+    ).rejects.toBeInstanceOf(AuthenticationError);
+    expect(tokenStore.setIfAbsent).not.toHaveBeenCalled();
   });
 });

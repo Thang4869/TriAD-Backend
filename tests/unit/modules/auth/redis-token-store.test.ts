@@ -34,6 +34,19 @@ describe("RedisTokenStore", () => {
     expect(redis.del).toHaveBeenCalledWith("token:key");
   });
 
+  it("atomically deletes a lock only when the owner token matches", async () => {
+    vi.mocked(redis.eval).mockResolvedValue(1);
+    await expect(
+      new RedisTokenStore().deleteIfValue("lock:key", "owner-token"),
+    ).resolves.toBe(true);
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.stringContaining("ARGV[1]"),
+      1,
+      "lock:key",
+      "owner-token",
+    );
+  });
+
   it("atomically returns and deletes an existing token", async () => {
     vi.mocked(redis.eval).mockResolvedValue("consumed");
     await expect(new RedisTokenStore().getAndDelete("token:key")).resolves.toBe(
@@ -53,6 +66,18 @@ describe("RedisTokenStore", () => {
     ).resolves.toBeNull();
   });
 
+  it("atomically increments a counter and applies the expiry only on first write", async () => {
+    vi.mocked(redis.eval).mockResolvedValue(3);
+    await expect(
+      new RedisTokenStore().incrementWithExpiry("attempts:key", 600),
+    ).resolves.toBe(3);
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.stringContaining("redis.call('incr'"),
+      1,
+      "attempts:key",
+      "600",
+    );
+  });
   it("returns true only when Redis accepts an NX write", async () => {
     const store = new RedisTokenStore();
     vi.mocked(redis.set)

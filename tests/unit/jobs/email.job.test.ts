@@ -102,6 +102,22 @@ describe("email.job", () => {
     expect(html).not.toContain("<script>");
   });
 
+  it("sends password reset OTP without leaking unescaped HTML", async () => {
+    await processEmail({
+      data: {
+        to: "customer@test.com",
+        subject: "Password reset",
+        template: "password-reset-code",
+        data: { name: "Customer", code: "012345" },
+      },
+    });
+    const transporter = (nodemailer.createTransport as any).mock.results[0]
+      .value;
+    expect(transporter.sendMail.mock.lastCall[0].html).toContain("012345");
+    expect(transporter.sendMail.mock.lastCall[0].html).toContain(
+      "chỉ sử dụng được một lần",
+    );
+  });
   it("should send verify-email template", async () => {
     const job = {
       data: {

@@ -1,4 +1,5 @@
-import { execSync } from "child_process";
+import { execSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { RedisContainer } from "@testcontainers/redis";
 import type { TestProject } from "vitest/node";
@@ -20,6 +21,7 @@ export default async function setup({ provide }: TestProject) {
 
   const databaseUrl = postgresContainer.getConnectionUri();
   const redisUrl = `redis://${redisContainer.getHost()}:${redisContainer.getMappedPort(6379)}`;
+  const testRunId = randomUUID().replaceAll("-", "").slice(0, 8);
 
   process.env.DATABASE_URL = databaseUrl;
   process.env.REDIS_URL = redisUrl;
@@ -33,6 +35,7 @@ export default async function setup({ provide }: TestProject) {
 
   provide("databaseUrl", databaseUrl);
   provide("redisUrl", redisUrl);
+  provide("testRunId", testRunId);
 
   return async () => {
     await redisContainer.stop();
@@ -44,5 +47,6 @@ declare module "vitest" {
   export interface ProvidedContext {
     databaseUrl: string;
     redisUrl: string;
+    testRunId: string;
   }
 }

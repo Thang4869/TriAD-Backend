@@ -18,6 +18,17 @@ export class RedisTokenStore implements TokenStorePort {
     await redis.del(key);
   }
 
+  async deleteIfValue(key: string, expectedValue: string): Promise<boolean> {
+    const result = await redis.eval(
+      "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]); end; return 0",
+      1,
+      key,
+      expectedValue,
+    );
+
+    return Number(result) === 1;
+  }
+
   async getAndDelete(key: string): Promise<string | null> {
     const result = await redis.eval(
       "local value = redis.call('get', KEYS[1]); if value then redis.call('del', KEYS[1]); return value end; return false",
@@ -36,5 +47,19 @@ export class RedisTokenStore implements TokenStorePort {
     const result = await redis.set(key, value, "EX", expiresInSeconds, "NX");
 
     return result === "OK";
+  }
+
+  async incrementWithExpiry(
+    key: string,
+    expiresInSeconds: number,
+  ): Promise<number> {
+    const result = await redis.eval(
+      "local value = redis.call('incr', KEYS[1]); if value == 1 then redis.call('expire', KEYS[1], ARGV[1]); end; return value",
+      1,
+      key,
+      String(expiresInSeconds),
+    );
+
+    return Number(result);
   }
 }

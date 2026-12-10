@@ -76,6 +76,23 @@ export class EmailService {
     );
   }
 
+  async sendPasswordResetCode(
+    user: { email: string; firstName: string },
+    code: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    await this.enqueueWithRetry(
+      "password-reset-code",
+      {
+        to: user.email,
+        subject: "Mã xác minh đặt lại mật khẩu TriAD",
+        template: "password-reset-code",
+        data: { name: user.firstName, code },
+      },
+      idempotencyKey,
+    );
+  }
+
   async sendSupportTicketCreated(
     user: { email: string; name: string },
     ticket: { ticketNumber: string },

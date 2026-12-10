@@ -13,8 +13,10 @@ function createTokenStore(): TokenStorePort {
     get: async () => null,
     set: async () => undefined,
     delete: async () => undefined,
+    deleteIfValue: async () => false,
     getAndDelete: async () => null,
     setIfAbsent: async () => true,
+    incrementWithExpiry: async () => 1,
   };
 }
 
@@ -81,9 +83,9 @@ describe("Refresh token rotation race (integration)", () => {
 
     // A sequential retry with the already-rotated token must not revoke the
     // successor session while the 30-second replay grace period is active.
-    await expect(
-      service.refreshToken(issued.refreshToken),
-    ).rejects.toThrow(/already used/i);
+    await expect(service.refreshToken(issued.refreshToken)).rejects.toThrow(
+      /already used/i,
+    );
 
     const successor = await repository.findRefreshTokenWithUser(
       succeeded?.refreshToken ?? "",

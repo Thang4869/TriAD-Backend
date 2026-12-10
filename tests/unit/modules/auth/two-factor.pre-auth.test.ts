@@ -11,8 +11,10 @@ function createTokenStore() {
     get: vi.fn().mockResolvedValue(null),
     set: vi.fn().mockResolvedValue(undefined),
     delete: vi.fn().mockResolvedValue(undefined),
+    deleteIfValue: vi.fn().mockResolvedValue(false),
     getAndDelete: vi.fn().mockResolvedValue(null),
     setIfAbsent: vi.fn().mockResolvedValue(true),
+    incrementWithExpiry: vi.fn().mockResolvedValue(1),
   };
 }
 

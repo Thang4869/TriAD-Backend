@@ -78,6 +78,16 @@ export const processEmail = async (job: { data: EmailJobData }) => {
       <p>If the button doesn't work, copy and paste this URL into your browser:</p>
       <p>${verifyUrl}</p>
     `;
+  } else if (template === "password-reset-code") {
+    const code = escapeHtml(data?.code);
+    html = `
+      <h1>Mã xác minh đặt lại mật khẩu TriAD</h1>
+      <p>Xin chào ${name},</p>
+      <p>Mã xác minh của bạn là:</p>
+      <p style="font-size:28px;font-weight:700;letter-spacing:8px">${code}</p>
+      <p>Mã có hiệu lực trong 10 phút và chỉ sử dụng được một lần.</p>
+      <p>Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này.</p>
+    `;
   } else if (template === "support-ticket-created") {
     const ticketNumber = escapeHtml(data?.ticketNumber);
     html = `

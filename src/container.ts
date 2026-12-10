@@ -42,6 +42,7 @@ export const container = new Container();
 registerCoreInfrastructure(container);
 
 // 2. Business modules
+registerAdminAuditModule(container);
 registerAuthModule(container);
 registerProductsModule(container);
 registerCartModule(container);
@@ -52,7 +53,6 @@ registerUsersModule(container);
 registerWishlistModule(container);
 registerNotificationsModule(container);
 registerDashboardModule(container);
-registerAdminAuditModule(container);
 registerAdminUsersModule(container);
 registerSupportModule(container);
 

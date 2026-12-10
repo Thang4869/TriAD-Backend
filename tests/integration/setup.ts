@@ -9,21 +9,26 @@ type RedisClientType =
 let prisma: PrismaClientType;
 let redis: RedisClientType;
 
+// setupFiles executes before test modules are imported. Configure scoped URLs
+// here so top-level Prisma/Redis singletons capture the isolated worker targets.
+const baseDatabaseUrl = inject("databaseUrl");
+const baseRedisUrl = inject("redisUrl");
+const testRunId = inject("testRunId");
+const poolId = process.env.VITEST_POOL_ID ?? "1";
+const schema = `test_${testRunId}_w${poolId}`;
+
+const databaseUrl = new URL(baseDatabaseUrl);
+databaseUrl.searchParams.set("schema", schema);
+
+const redisUrl = new URL(baseRedisUrl);
+redisUrl.pathname = `/${Number(poolId) % 16}`;
+
+process.env.DATABASE_URL = databaseUrl.toString();
+process.env.REDIS_URL = redisUrl.toString();
+process.env.QUEUE_REDIS_URL = redisUrl.toString();
+process.env.NODE_ENV = "test";
+
 beforeAll(async () => {
-  // 1. Set env var TRƯỚC KHI prisma module được load
-  const baseDatabaseUrl = inject("databaseUrl");
-  const redisUrl = inject("redisUrl");
-
-  const workerId = process.env.VITEST_WORKER_ID ?? "1";
-  const schema = `test_w${workerId}`;
-  const url = new URL(baseDatabaseUrl);
-  url.searchParams.set("schema", schema);
-
-  process.env.DATABASE_URL = url.toString();
-  process.env.REDIS_URL = redisUrl;
-  process.env.QUEUE_REDIS_URL = redisUrl;
-
-  // 2. Tạo schema rỗng
   const { PrismaClient } = await import("@prisma/client");
   const admin = new PrismaClient({
     datasources: { db: { url: baseDatabaseUrl } },
@@ -31,13 +36,12 @@ beforeAll(async () => {
   await admin.$executeRawUnsafe(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
   await admin.$disconnect();
 
-  // 3. Push schema (db push nhanh hơn migrate deploy cho test)
-  execSync("npx prisma db push --skip-generate --accept-data-loss", {
-    env: { ...process.env, DATABASE_URL: url.toString() },
+  // Apply the real migrations so generated columns and custom SQL objects exist.
+  execSync("npx prisma migrate deploy", {
+    env: { ...process.env, DATABASE_URL: databaseUrl.toString() },
     stdio: "inherit",
   });
 
-  // 4. BÂY GIỜ mới import prisma — nó đọc env var đã set ở bước 1
   const prismaMod = await import("../../src/core/database/prisma");
   const redisMod = await import("../../src/core/redis/client");
   prisma = prismaMod.default;
@@ -45,6 +49,7 @@ beforeAll(async () => {
 
   await prisma.$connect();
   await redis.ping?.();
+  await redis.flushdb();
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
       "order_history_projection",

@@ -333,6 +333,49 @@ describe("SupportService public ticket access and account recovery", () => {
     expect(prismaMock.supportTicket.update).not.toHaveBeenCalled();
   });
 
+  it("archives a resolved ticket and records its archive timestamp", async () => {
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      ticketNumber: "SUP-2026-ABCD1234",
+      status: "RESOLVED",
+      archivedAt: null,
+    });
+    prismaMock.supportTicket.update.mockResolvedValue({
+      id: "ticket-1",
+      ticketNumber: "SUP-2026-ABCD1234",
+      status: "RESOLVED",
+      archivedAt: new Date(),
+    });
+
+    await expect(createService().archiveTicket("ticket-1")).resolves.toMatchObject({
+      id: "ticket-1",
+      status: "RESOLVED",
+      archivedAt: expect.any(Date),
+    });
+    expect(prismaMock.supportTicket.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "ticket-1" },
+        data: { archivedAt: expect.any(Date) },
+      }),
+    );
+  });
+
+  it("blocks status changes and staff replies while a ticket is archived", async () => {
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      status: "RESOLVED",
+      archivedAt: new Date(),
+    });
+
+    await expect(
+      createService().updateStatus("ticket-1", "OPEN"),
+    ).rejects.toThrow("Restore the archived ticket before updating its status");
+    await expect(
+      createService().staffReply("ticket-1", "agent-1", "agent@example.com", "Reply", false),
+    ).rejects.toThrow("Restore the archived ticket before replying");
+    expect(prismaMock.supportTicketMessage.create).not.toHaveBeenCalled();
+  });
+
   it("restores an archived ticket without changing its completed status", async () => {
     prismaMock.supportTicket.findUnique.mockResolvedValue({
       id: "ticket-1",

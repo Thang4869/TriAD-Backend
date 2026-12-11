@@ -12,11 +12,19 @@ staffRouter.use(authMiddleware, requireRole("ADMIN", "SUPPORT"));
 staffRouter.get("/summary", supportController.summary);
 staffRouter.get("/", supportController.list);
 staffRouter.put("/agents", requireAdmin, supportController.setAgentAccess);
+staffRouter.patch(
+  "/archive-completed",
+  requireAdmin,
+  supportController.archiveCompletedTickets,
+);
 staffRouter.get("/:id", supportController.get);
 staffRouter.post("/:id/messages", supportController.staffReply);
 staffRouter.patch("/:id/status", supportController.updateStatus);
 staffRouter.patch("/:id/archive", supportController.archiveTicket);
-staffRouter.patch("/:id/restore-archive", supportController.restoreArchivedTicket);
+staffRouter.patch(
+  "/:id/restore-archive",
+  supportController.restoreArchivedTicket,
+);
 staffRouter.post(
   "/:id/restore-account",
   requireAdmin,

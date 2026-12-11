@@ -64,7 +64,10 @@ const listQuerySchema = z.object({
     .enum(["ACCOUNT_RECOVERY", "ORDER_REFUND", "RETURN", "VOUCHER", "OTHER"])
     .optional(),
   search: z.string().trim().max(120).optional(),
-  archived: z.enum(["true", "false"]).optional().transform((value) => value === "true"),
+  archived: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((value) => value === "true"),
 });
 const agentAccessSchema = z.object({
   email: z.string().email().max(254),
@@ -209,6 +212,20 @@ export class SupportController {
     );
     sendSuccess(res, result);
   });
+  archiveCompletedTickets = asyncHandler(
+    async (req: Request, res: Response) => {
+      const result = await this.audit.recordMutation(
+        req,
+        {
+          action: "SUPPORT_TICKETS_ARCHIVE_BULK",
+          targetType: "SUPPORT_TICKET",
+          metadata: { scope: "completed_unarchived_tickets" },
+        },
+        () => this.service.archiveCompletedTickets(),
+      );
+      sendSuccess(res, result, "Completed support tickets archived");
+    },
+  );
   archiveTicket = asyncHandler(async (req: Request, res: Response) => {
     const result = await this.audit.recordMutation(
       req,

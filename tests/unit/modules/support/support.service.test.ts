@@ -5,7 +5,11 @@ const { prismaMock, txMock } = vi.hoisted(() => {
   const txMock = {
     user: { findUnique: vi.fn(), update: vi.fn() },
     refreshToken: { deleteMany: vi.fn() },
-    supportTicket: { update: vi.fn(), updateMany: vi.fn() },
+    supportTicket: {
+      findUnique: vi.fn(),
+      update: vi.fn(),
+      updateMany: vi.fn(),
+    },
     supportTicketMessage: { create: vi.fn() },
   };
   const prismaMock = {
@@ -42,6 +46,10 @@ const hash = (value: string) =>
 describe("SupportService public ticket access and account recovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    txMock.supportTicket.updateMany.mockReset().mockResolvedValue({ count: 1 });
+    txMock.supportTicketMessage.create
+      .mockReset()
+      .mockResolvedValue({ id: "message-default" });
     emailServiceMock.sendSupportTicketCreated.mockResolvedValue(undefined);
     emailServiceMock.sendSupportTicketReply.mockResolvedValue(undefined);
     prismaMock.$transaction.mockImplementation(
@@ -383,6 +391,68 @@ describe("SupportService public ticket access and account recovery", () => {
     );
   });
 
+  it("updates an unarchived ticket status with a conditional write", async () => {
+    const updatedTicket = {
+      id: "ticket-1",
+      ticketNumber: "SUP-2026-ABCD1234",
+      status: "IN_PROGRESS",
+      assignedToId: null,
+      resolvedAt: null,
+      archivedAt: null,
+      updatedAt: new Date("2026-12-12T00:00:00.000Z"),
+    };
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      status: "OPEN",
+      archivedAt: null,
+    });
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 1 });
+    txMock.supportTicket.findUnique.mockResolvedValue(updatedTicket);
+
+    await expect(
+      createService().updateStatus("ticket-1", "IN_PROGRESS"),
+    ).resolves.toEqual(updatedTicket);
+
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: { id: "ticket-1", archivedAt: null },
+      data: { status: "IN_PROGRESS", resolvedAt: null },
+    });
+    expect(txMock.supportTicket.findUnique).toHaveBeenCalledWith({
+      where: { id: "ticket-1" },
+      select: {
+        id: true,
+        ticketNumber: true,
+        status: true,
+        assignedToId: true,
+        resolvedAt: true,
+        archivedAt: true,
+        updatedAt: true,
+      },
+    });
+  });
+
+  it("does not overwrite a concurrent bulk archive when updating ticket status", async () => {
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      status: "RESOLVED",
+      archivedAt: null,
+    });
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      createService().updateStatus("ticket-1", "OPEN"),
+    ).rejects.toThrow(
+      "Support ticket was archived or changed before its status could be updated",
+    );
+
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: { id: "ticket-1", archivedAt: null },
+      data: { status: "OPEN", resolvedAt: null },
+    });
+    expect(txMock.supportTicket.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.supportTicket.update).not.toHaveBeenCalled();
+  });
+
   it("blocks status changes and staff replies while a ticket is archived", async () => {
     prismaMock.supportTicket.findUnique.mockResolvedValue({
       id: "ticket-1",
@@ -467,7 +537,7 @@ describe("SupportService public ticket access and account recovery", () => {
         accessTokenHash: "hidden",
         messages: [],
       });
-    prismaMock.supportTicketMessage.create.mockResolvedValue({
+    txMock.supportTicketMessage.create.mockResolvedValueOnce({
       id: "message-1",
     });
 
@@ -479,6 +549,10 @@ describe("SupportService public ticket access and account recovery", () => {
       false,
     );
 
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: { id: "ticket-1", archivedAt: null },
+      data: { updatedAt: expect.any(Date) },
+    });
     expect(emailServiceMock.sendSupportTicketReply).toHaveBeenCalledWith(
       { email: "test@example.com", name: "Test User" },
       { ticketNumber: "SUP-2026-ABCD1234", subject: "Account help" },
@@ -503,7 +577,7 @@ describe("SupportService public ticket access and account recovery", () => {
         accessTokenHash: "hidden",
         messages: [],
       });
-    prismaMock.supportTicketMessage.create.mockResolvedValue({
+    txMock.supportTicketMessage.create.mockResolvedValueOnce({
       id: "message-2",
     });
 
@@ -534,7 +608,7 @@ describe("SupportService public ticket access and account recovery", () => {
         accessTokenHash: "hidden",
         messages: [],
       });
-    prismaMock.supportTicketMessage.create.mockResolvedValue({
+    txMock.supportTicketMessage.create.mockResolvedValue({
       id: "message-3",
     });
     emailServiceMock.sendSupportTicketReply.mockRejectedValueOnce(
@@ -550,7 +624,33 @@ describe("SupportService public ticket access and account recovery", () => {
     );
 
     expect(result.emailSent).toBe(false);
-    expect(prismaMock.supportTicketMessage.create).toHaveBeenCalledOnce();
+    expect(txMock.supportTicketMessage.create).toHaveBeenCalledOnce();
+  });
+
+  it("does not email when a staff reply transaction cannot persist its message", async () => {
+    prismaMock.supportTicket.findUnique.mockResolvedValueOnce({
+      id: "ticket-1",
+      ticketNumber: "SUP-2026-ABCD1234",
+      subject: "Account help",
+      requesterName: "Test User",
+      requesterEmail: "test@example.com",
+      archivedAt: null,
+    });
+    txMock.supportTicketMessage.create.mockRejectedValueOnce(
+      new Error("message persistence failed"),
+    );
+
+    await expect(
+      createService().staffReply(
+        "ticket-1",
+        "admin-1",
+        "admin@example.com",
+        "Reply",
+        false,
+      ),
+    ).rejects.toThrow("message persistence failed");
+
+    expect(emailServiceMock.sendSupportTicketReply).not.toHaveBeenCalled();
   });
 
   it("allows an administrator to grant support access to an active user", async () => {

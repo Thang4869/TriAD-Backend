@@ -342,15 +342,25 @@ export class SupportService {
       throw new ConflictError("Restore the archived ticket before replying");
     }
 
-    const message = await this.repository.client.supportTicketMessage.create({
-      data: {
-        ticketId: id,
-        authorId,
-        authorName,
-        body: body.trim(),
-        isInternal,
-      },
-      select: { id: true },
+    const message = await this.repository.client.$transaction(async (tx) => {
+      const eligible = await tx.supportTicket.updateMany({
+        where: { id, archivedAt: null },
+        data: { updatedAt: new Date() },
+      });
+      if (eligible.count !== 1) {
+        throw new ConflictError("Restore the archived ticket before replying");
+      }
+
+      return tx.supportTicketMessage.create({
+        data: {
+          ticketId: id,
+          authorId,
+          authorName,
+          body: body.trim(),
+          isInternal,
+        },
+        select: { id: true },
+      });
     });
 
     let emailSent = false;
@@ -402,23 +412,35 @@ export class SupportService {
         );
     }
     const terminal = ["RESOLVED", "CLOSED", "REJECTED"].includes(status);
-    return this.repository.client.supportTicket.update({
-      where: { id },
-      data: {
-        status,
-        resolvedAt: terminal ? new Date() : null,
-        archivedAt: null,
-        ...(assignedToId ? { assignedToId } : {}),
-      },
-      select: {
-        id: true,
-        ticketNumber: true,
-        status: true,
-        assignedToId: true,
-        resolvedAt: true,
-        archivedAt: true,
-        updatedAt: true,
-      },
+    return this.repository.client.$transaction(async (tx) => {
+      const updated = await tx.supportTicket.updateMany({
+        where: { id, archivedAt: null },
+        data: {
+          status,
+          resolvedAt: terminal ? new Date() : null,
+          ...(assignedToId ? { assignedToId } : {}),
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictError(
+          "Support ticket was archived or changed before its status could be updated",
+        );
+      }
+
+      const ticket = await tx.supportTicket.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          ticketNumber: true,
+          status: true,
+          assignedToId: true,
+          resolvedAt: true,
+          archivedAt: true,
+          updatedAt: true,
+        },
+      });
+      if (!ticket) throw new ResourceNotFoundError("Support request not found");
+      return ticket;
     });
   }
 

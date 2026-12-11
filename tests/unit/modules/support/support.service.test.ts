@@ -50,6 +50,22 @@ describe("SupportService public ticket access and account recovery", () => {
     prismaMock.supportTicket.updateMany.mockResolvedValue({ count: 0 });
   });
 
+  it("archives all completed tickets with one filtered bulk update", async () => {
+    const now = new Date("2026-12-11T00:00:00.000Z");
+    prismaMock.supportTicket.updateMany.mockResolvedValue({ count: 3 });
+
+    const result = await createService().archiveCompletedTickets(now);
+
+    expect(prismaMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: {
+        status: { in: ["RESOLVED", "CLOSED", "REJECTED"] },
+        archivedAt: null,
+      },
+      data: { archivedAt: now },
+    });
+    expect(result).toEqual({ archivedCount: 3, archivedAt: now });
+  });
+
   it("stores only a hash of the public ticket access token", async () => {
     prismaMock.supportTicket.create.mockImplementation(async ({ data }) => ({
       id: "ticket-1",

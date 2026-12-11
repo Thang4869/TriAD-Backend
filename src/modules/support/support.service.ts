@@ -151,6 +151,17 @@ export class SupportService {
     });
   }
 
+  async archiveCompletedTickets(now = new Date()) {
+    const result = await this.repository.client.supportTicket.updateMany({
+      where: {
+        status: { in: ["RESOLVED", "CLOSED", "REJECTED"] },
+        archivedAt: null,
+      },
+      data: { archivedAt: now },
+    });
+    return { archivedCount: result.count, archivedAt: now };
+  }
+
   async archiveTicket(id: string) {
     const ticket = await this.get(id);
     if (!["RESOLVED", "CLOSED", "REJECTED"].includes(ticket.status)) {

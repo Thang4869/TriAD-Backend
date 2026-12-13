@@ -382,6 +382,7 @@ jobs:
       CLOUDINARY_API_KEY: smoke
       CLOUDINARY_API_SECRET: smoke
       ENABLE_TRACING: "false"
+      API_EDGE_SECRET: ci-runtime-edge-secret-at-least-32-characters
 
     steps:
       - uses: actions/checkout@v7
@@ -415,7 +416,7 @@ jobs:
             -e FRONTEND_URL -e CORS_ORIGIN \
             -e SMTP_HOST -e SMTP_PORT -e SMTP_USER -e SMTP_PASS -e SMTP_FROM \
             -e CLOUDINARY_CLOUD_NAME -e CLOUDINARY_API_KEY -e CLOUDINARY_API_SECRET \
-            -e ENABLE_TRACING \
+            -e ENABLE_TRACING -e API_EDGE_SECRET \
             "$IMAGE_TAG"
 
       - name: Probe readiness, API, and protected routes

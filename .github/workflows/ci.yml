@@ -382,6 +382,7 @@ jobs:
       CLOUDINARY_API_KEY: smoke
       CLOUDINARY_API_SECRET: smoke
       ENABLE_TRACING: "false"
+      API_EDGE_SECRET: ci-runtime-edge-secret-at-least-32-characters
 
     steps:
       - uses: actions/checkout@v7
@@ -415,7 +416,7 @@ jobs:
             -e FRONTEND_URL -e CORS_ORIGIN \
             -e SMTP_HOST -e SMTP_PORT -e SMTP_USER -e SMTP_PASS -e SMTP_FROM \
             -e CLOUDINARY_CLOUD_NAME -e CLOUDINARY_API_KEY -e CLOUDINARY_API_SECRET \
-            -e ENABLE_TRACING \
+            -e ENABLE_TRACING -e API_EDGE_SECRET \
             "$IMAGE_TAG"
 
       - name: Probe readiness, API, and protected routes
@@ -458,13 +459,36 @@ jobs:
             --max-time 5 http://127.0.0.1:${PORT}/health/live)" == "200" ]]
           jq -e '.status == "up"' /tmp/triad-live.json
 
-          [[ "$(curl --silent --output /tmp/triad-products.json --write-out '%{http_code}' \
-            --max-time 5 http://127.0.0.1:${PORT}/api/products)" == "200" ]]
+          edge_headers=(-H "x-triad-edge-key: ${API_EDGE_SECRET}" \
+            -H "x-triad-client-ip: 127.0.0.1")
+
+          direct_status=$(curl --silent --output /tmp/triad-direct.json \
+            --write-out '%{http_code}' --max-time 5 \
+            http://127.0.0.1:${PORT}/api/products)
+          if [[ "$direct_status" != "403" ]]; then
+            echo "Unauthenticated direct API request returned ${direct_status} (expected 403)"
+            cat /tmp/triad-direct.json
+            exit 1
+          fi
+
+          products_status=$(curl --silent --output /tmp/triad-products.json \
+            --write-out '%{http_code}' --max-time 5 "${edge_headers[@]}" \
+            http://127.0.0.1:${PORT}/api/products)
+          if [[ "$products_status" != "200" ]]; then
+            echo "Authenticated API request returned ${products_status} (expected 200)"
+            cat /tmp/triad-products.json
+            exit 1
+          fi
           jq -e '.success == true' /tmp/triad-products.json
 
           for path in /metrics /api/docs; do
-            status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-              --max-time 5 "http://127.0.0.1:${PORT}${path}")
+            if [[ "$path" == "/api/docs" ]]; then
+              status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+                --max-time 5 "${edge_headers[@]}" "http://127.0.0.1:${PORT}${path}")
+            else
+              status=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+                --max-time 5 "http://127.0.0.1:${PORT}${path}")
+            fi
             if [[ "$status" != "404" ]]; then
               echo "Unexpected ${path} status: ${status} (expected 404)"
               exit 1

@@ -1134,3 +1134,28 @@ Rollback is a forward migration decision. Stop writes only when the migration is
 ## Incident closeout
 
 Record the alert, first observed time, affected dependency, mitigation, replay actions and follow-up test. Add a regression test for every data-loss or duplicate-processing incident.
+
+
+## Trusted API edge secret
+
+Production configuration requires `API_EDGE_SECRET`; the application exits
+during startup when it is absent, empty, shorter than 32 characters or longer
+than 256 characters. Keep `TRUST_PROXY=0` while the authenticated edge supplies
+the single client IP through `X-Triad-Client-Ip`. Do not enable Express proxy
+trust alongside this edge authentication.
+
+For the existing Render staging service, set `API_EDGE_SECRET` manually in the
+service environment before deploying a commit that enforces this requirement.
+Use a unique cryptographically random value of 32-256 characters (for example,
+generate it with a password manager or a secure secret generator). Do not put
+the value in `render.yaml`, source control, build arguments, logs, or support
+tickets. The Blueprint declares the variable as `sync: false` so Render prompts
+for the secret without storing its value in the repository.
+
+The exact GET OAuth provider callback paths remain direct-browser exceptions
+to the edge gate; Passport's one-time OAuth state validation remains required.
+All other `/api` paths, including `OPTIONS`, must pass trusted-edge
+authentication. Verify a successful deploy and readiness, then test an
+ordinary API request through the configured frontend edge and a direct request
+to the backend (which must receive `403`). Never report staging as verified
+from a successful build alone.

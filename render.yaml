@@ -54,6 +54,9 @@ projects:
               # Set from verified ingress topology before rate-limit acceptance.
               - key: TRUST_PROXY
                 value: "0"
+              # Required in production; provision a unique 32-256 character secret in Render.
+              - key: API_EDGE_SECRET
+                sync: false
               - key: SMTP_HOST
                 sync: false
               - key: SMTP_PORT

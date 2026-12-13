@@ -22,6 +22,7 @@ describe("Config validation", () => {
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     process.env.FRONTEND_URL = "http://localhost:3000";
     process.env.CORS_ORIGIN = "http://localhost:3000";
+    process.env.API_EDGE_SECRET = "test-api-edge-secret-at-least-32-characters";
     process.env.SMTP_HOST = "smtp.test.com";
     process.env.SMTP_USER = "user";
     process.env.SMTP_PASS = "pass";
@@ -172,6 +173,27 @@ describe("Config validation", () => {
     const { config } = await import("@config");
 
     expect(config.API_EDGE_SECRET).toBeUndefined();
+  });
+
+  it("rejects production configuration when API_EDGE_SECRET is missing", async () => {
+    process.env.NODE_ENV = "production";
+    delete process.env.API_EDGE_SECRET;
+    process.env.CLOUDINARY_CLOUD_NAME = "test-cloud";
+    process.env.CLOUDINARY_API_KEY = "test-key";
+    process.env.CLOUDINARY_API_SECRET = "test-secret";
+
+    const messages: string[] = [];
+    vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
+      messages.push(parts.map(String).join(" "));
+    });
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation((() => {
+      throw new Error("process.exit called");
+    }) as never);
+
+    await expect(import("@config")).rejects.toThrow("process.exit called");
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(messages.join("\\n")).toContain("API_EDGE_SECRET");
   });
 
   it("rejects API edge authentication when trusted proxy mode is also enabled", async () => {

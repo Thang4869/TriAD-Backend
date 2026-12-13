@@ -93,6 +93,40 @@ async function archiveTicket(id: string) {
 }
 
 describe("Support archive concurrency (real PostgreSQL)", () => {
+  it("does not archive a ticket when its status changes after the initial archive read", async () => {
+    const { ticket, staffUser } = await createTicket();
+    const readCompleted = deferred();
+    const releaseRead = deferred();
+    const archiveService = createService({
+      pauseAfterInitialRead: { readCompleted, releaseRead },
+    });
+    const statusService = createService();
+
+    try {
+      const archive = archiveService.archiveTicket(ticket.id);
+      await readCompleted.promise;
+
+      await expect(
+        statusService.updateStatus(ticket.id, "OPEN"),
+      ).resolves.toMatchObject({ status: "OPEN" });
+      releaseRead.resolve();
+
+      await expect(archive).rejects.toMatchObject({
+        code: "APPLICATION.CONFLICT",
+      });
+      await expect(
+        prisma.supportTicket.findUniqueOrThrow({ where: { id: ticket.id } }),
+      ).resolves.toMatchObject({
+        status: "OPEN",
+        archivedAt: null,
+      });
+    } finally {
+      releaseRead.resolve();
+      await prisma.supportTicket.deleteMany({ where: { id: ticket.id } });
+      await prisma.user.deleteMany({ where: { id: staffUser.id } });
+    }
+  });
+
   it("rejects a staff reply when bulk archive wins after the initial read", async () => {
     const { ticket, staffUser } = await createTicket();
     const readCompleted = deferred();

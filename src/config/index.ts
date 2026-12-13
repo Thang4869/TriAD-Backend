@@ -103,6 +103,13 @@ const configSchema = z
       });
     }
     if (data.NODE_ENV === "production") {
+      if (!data.API_EDGE_SECRET) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["API_EDGE_SECRET"],
+          message: "API_EDGE_SECRET is required in production",
+        });
+      }
       if (data.CORS_ORIGIN.length === 0) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

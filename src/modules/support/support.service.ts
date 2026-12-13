@@ -170,10 +170,34 @@ export class SupportService {
     if (ticket.archivedAt) {
       throw new ConflictError("Support ticket is already archived");
     }
-    return this.repository.client.supportTicket.update({
-      where: { id },
-      data: { archivedAt: new Date() },
-      select: { id: true, ticketNumber: true, status: true, archivedAt: true },
+    return this.repository.client.$transaction(async (tx) => {
+      const archived = await tx.supportTicket.updateMany({
+        where: {
+          id,
+          status: { in: ["RESOLVED", "CLOSED", "REJECTED"] },
+          archivedAt: null,
+        },
+        data: { archivedAt: new Date() },
+      });
+      if (archived.count !== 1) {
+        throw new ConflictError(
+          "Support ticket changed before it could be archived",
+        );
+      }
+
+      const updatedTicket = await tx.supportTicket.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          ticketNumber: true,
+          status: true,
+          archivedAt: true,
+        },
+      });
+      if (!updatedTicket) {
+        throw new ResourceNotFoundError("Support request not found");
+      }
+      return updatedTicket;
     });
   }
 

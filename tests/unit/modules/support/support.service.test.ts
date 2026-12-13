@@ -369,26 +369,55 @@ describe("SupportService public ticket access and account recovery", () => {
       status: "RESOLVED",
       archivedAt: null,
     });
-    prismaMock.supportTicket.update.mockResolvedValue({
+    const archivedTicket = {
       id: "ticket-1",
       ticketNumber: "SUP-2026-ABCD1234",
       status: "RESOLVED",
       archivedAt: new Date(),
-    });
+    };
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 1 });
+    txMock.supportTicket.findUnique.mockResolvedValue(archivedTicket);
 
-    await expect(
-      createService().archiveTicket("ticket-1"),
-    ).resolves.toMatchObject({
+    await expect(createService().archiveTicket("ticket-1")).resolves.toEqual(
+      archivedTicket,
+    );
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "ticket-1",
+        status: { in: ["RESOLVED", "CLOSED", "REJECTED"] },
+        archivedAt: null,
+      },
+      data: { archivedAt: expect.any(Date) },
+    });
+    expect(txMock.supportTicket.findUnique).toHaveBeenCalledWith({
+      where: { id: "ticket-1" },
+      select: { id: true, ticketNumber: true, status: true, archivedAt: true },
+    });
+    expect(prismaMock.supportTicket.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale completed status when the conditional archive write no longer matches", async () => {
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
       id: "ticket-1",
       status: "RESOLVED",
-      archivedAt: expect.any(Date),
+      archivedAt: null,
     });
-    expect(prismaMock.supportTicket.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "ticket-1" },
-        data: { archivedAt: expect.any(Date) },
-      }),
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(createService().archiveTicket("ticket-1")).rejects.toThrow(
+      "Support ticket changed before it could be archived",
     );
+
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "ticket-1",
+        status: { in: ["RESOLVED", "CLOSED", "REJECTED"] },
+        archivedAt: null,
+      },
+      data: { archivedAt: expect.any(Date) },
+    });
+    expect(txMock.supportTicket.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.supportTicket.update).not.toHaveBeenCalled();
   });
 
   it("updates an unarchived ticket status with a conditional write", async () => {

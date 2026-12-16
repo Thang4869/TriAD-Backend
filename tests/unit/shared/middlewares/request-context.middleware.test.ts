@@ -13,7 +13,9 @@ describe("requestContext middleware", () => {
     requestContext(req, res, next);
 
     const requestId = (req as Request & { requestId?: string }).requestId;
-    expect(requestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    expect(requestId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
     expect(requestId).not.toBe("caller-controlled-value");
     expect(res.setHeader).toHaveBeenCalledWith("X-Request-Id", requestId);
     expect(next).toHaveBeenCalledOnce();

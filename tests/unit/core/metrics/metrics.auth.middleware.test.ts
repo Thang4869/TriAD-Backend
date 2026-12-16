@@ -19,7 +19,12 @@ describe("metrics bearer authentication", () => {
     expect(response.headers["cache-control"]).toBe("no-store");
   });
 
-  it.each([undefined, "Basic abc", "Bearer wrong", `Bearer ${"x".repeat(257)}`])(
+  it.each([
+    undefined,
+    "Basic abc",
+    "Bearer wrong",
+    `Bearer ${"x".repeat(257)}`,
+  ])(
     "rejects missing, malformed, or incorrect credentials",
     async (authorization) => {
       let req = request(createApp(token)).get("/metrics");
@@ -28,7 +33,9 @@ describe("metrics bearer authentication", () => {
       const response = await req;
 
       expect(response.status).toBe(401);
-      expect(response.headers["www-authenticate"]).toBe('Bearer realm="metrics"');
+      expect(response.headers["www-authenticate"]).toBe(
+        'Bearer realm="metrics"',
+      );
       expect(response.headers["cache-control"]).toBe("no-store");
       expect(response.body).toEqual({
         success: false,

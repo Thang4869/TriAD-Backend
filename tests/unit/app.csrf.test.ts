@@ -59,6 +59,9 @@ describe("production authentication origin boundary", () => {
       "https://frontend.example",
     );
     expect(response.headers["access-control-allow-credentials"]).toBe("true");
+    expect(response.headers["access-control-expose-headers"]).toContain(
+      "X-Request-Id",
+    );
     expect(response.headers["access-control-allow-headers"]).toContain(
       "x-csrf-token",
     );

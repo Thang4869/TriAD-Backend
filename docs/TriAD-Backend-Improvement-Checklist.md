@@ -16,7 +16,7 @@ Trạng thái: **[ ]** chưa hoàn thành · **[~]** đang làm/thiếu nghiệm
 
 ### P2 — Reliability, quality và evidence
 
-- [ ] **G4/G7 — Observability operations.** Bổ sung dashboard, actionable alerts, alert-to-runbook, SLO/burn-rate và trace/log correlation cho các luồng quan trọng. Hosted OTLP ingestion đã được nghiệm thu; điều đó không tự chứng minh SLO/alert coverage.
+- [~] **G4/G7 — Observability operations.** Đã sửa request ID được tạo sau logger và bổ sung requestId/traceId correlation trong log; runbook SLI/alert được ghi tại [OBSERVABILITY_OPERATIONS.md](OBSERVABILITY_OPERATIONS.md). Dashboard, alert delivery, hosted metrics ingestion và SLO measurement vẫn pending; OTLP trace ingestion không tự chứng minh metric/alert coverage.
 - [ ] **Dependency security audit.** Chạy lại npm audit trên môi trường truy cập được advisory service; phân loại và xử lý finding theo severity. Không ghi audit PASS nếu lệnh bị lỗi mạng hoặc còn finding chưa xử lý.
 - [ ] **Repository-wide formatting.** Kiểm tra lại Prettier trên HEAD hiện tại. Audit cũ ghi 17 file không đạt; chỉ đóng khi lệnh hiện tại chạy sạch và kết quả được lưu.
 - [ ] **G9 — Interview Q&A / engineering evidence.** Tạo tài liệu câu hỏi-phỏng vấn dựa trên kiến trúc và quyết định thực tế: trade-offs, failure modes, testing, security, observability, recovery. Mọi claim phải trỏ đến source, test, workflow hoặc runbook.

@@ -2,7 +2,7 @@ import express, { Application } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import compression from "compression";
-import { json, urlencoded, Request } from "express";
+import { json, urlencoded } from "express";
 
 import cookieParser from "cookie-parser";
 import swaggerUi from "swagger-ui-express";
@@ -15,6 +15,7 @@ import { rateLimiter } from "@shared/middlewares/rate-limit.middleware";
 import { notFoundHandler } from "@shared/middlewares/error-handler.middleware";
 import { authMiddleware, errorHandler } from "@/container";
 import { requestLogger } from "@shared/middlewares/logger.middleware";
+import { requestContext } from "@shared/middlewares/request-context.middleware";
 
 import { authRoutes } from "@modules/auth/auth.routes";
 import { userRoutes } from "@modules/users/users.routes";
@@ -41,6 +42,9 @@ import { AuthorizationError } from "@shared/errors/application-error";
 
 const app: Application = express();
 app.set("trust proxy", parseTrustProxy(config.TRUST_PROXY));
+
+// Generate a server-owned correlation ID before any middleware can log or reject.
+app.use(requestContext);
 // Before CORS/preflight, body parsing, logging and every /api rate limiter.
 app.use("/api", createTrustedEdgeMiddleware(config.API_EDGE_SECRET));
 
@@ -97,6 +101,7 @@ app.use(
       callback(new AuthorizationError("Origin not allowed"), false);
     },
     credentials: true,
+    exposedHeaders: ["X-Request-Id"],
   }),
 );
 
@@ -109,15 +114,6 @@ app.use(metricsMiddleware);
 app.use(json({ limit: "100kb" }));
 app.use(urlencoded({ extended: true, limit: "100kb" }));
 
-type AppRequest = Request & { requestId?: string };
-
-app.use((req, res, next) => {
-  const requestId =
-    (req.headers["x-request-id"] as string) ||
-    `req-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-  (req as AppRequest).requestId = requestId;
-  next();
-});
 
 app.use("/api", rateLimiter());
 

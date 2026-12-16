@@ -101,6 +101,7 @@ app.use(
       callback(new AuthorizationError("Origin not allowed"), false);
     },
     credentials: true,
+    exposedHeaders: ["X-Request-Id"],
   }),
 );
 

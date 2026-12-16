@@ -134,7 +134,7 @@ describe("requestLogger middleware", () => {
       "Response POST /api/login - 200",
       expect.objectContaining({
         status: 200,
-        duration: expect.stringMatching(/\\d+ms/),
+        duration: expect.stringMatching(/\d+ms/),
       }),
     );
   });

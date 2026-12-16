@@ -301,11 +301,6 @@ describe("SupportService public ticket access and account recovery", () => {
       isSuspended: false,
     });
     txMock.refreshToken.deleteMany.mockResolvedValue({ count: 2 });
-    txMock.supportTicket.update.mockResolvedValue({
-      id: "ticket-1",
-      status: "RESOLVED",
-    });
-
     const result = await createService().restoreAccount("ticket-1");
     expect(result.user.deletedAt).toBeNull();
     expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
@@ -335,16 +330,7 @@ describe("SupportService public ticket access and account recovery", () => {
     expect(txMock.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: { userId: "user-1" },
     });
-    expect(txMock.supportTicket.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "ticket-1" },
-        data: expect.objectContaining({
-          status: "RESOLVED",
-          resolvedAt: expect.any(Date),
-          archivedAt: null,
-        }),
-      }),
-    );
+    expect(txMock.supportTicket.update).not.toHaveBeenCalled();
   });
   it("filters the ticket queue by status, type, and requester identity fields", async () => {
     prismaMock.$transaction.mockResolvedValueOnce([[], 0]);

@@ -218,3 +218,41 @@ describe("production-only route registration", () => {
     }
   });
 });
+
+
+describe("protected production metrics route", () => {
+  it("requires the configured bearer token and serves metrics only after authentication", async () => {
+    const token = "m".repeat(64);
+    vi.resetModules();
+    vi.doMock("@config", () => {
+      const productionConfig = {
+        ...config,
+        isDevelopment: false,
+        isProduction: true,
+        CORS_ORIGIN: ["https://frontend.example"],
+        METRICS_BEARER_TOKEN: token,
+      };
+      return { config: productionConfig, default: productionConfig };
+    });
+
+    try {
+      const { default: productionApp } = await import("@/app");
+
+      const denied = await request(productionApp).get("/metrics/");
+      expect(denied.status).toBe(401);
+
+      const accepted = await request(productionApp)
+        .get("/metrics/")
+        .set("Authorization", `Bearer ${token}`);
+
+      expect(accepted.status).toBe(200);
+      expect(accepted.headers["content-type"]).toContain("text/plain");
+      expect(accepted.headers["cache-control"]).toBe("no-store");
+      expect(accepted.text).toContain("triad_backend_http_requests_total");
+      expect(accepted.text).not.toContain(token);
+    } finally {
+      vi.doUnmock("@config");
+      vi.resetModules();
+    }
+  });
+});

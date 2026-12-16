@@ -249,6 +249,38 @@ describe("SupportService public ticket access and account recovery", () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
+  it("does not restore an account when approval was revoked before the atomic claim", async () => {
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      ticketNumber: "SUP-2026-ABCD1234",
+      type: "ACCOUNT_RECOVERY",
+      status: "APPROVED",
+      relatedEmail: "user@example.com",
+    });
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(createService().restoreAccount("ticket-1")).rejects.toThrow(
+      "approval changed before the account could be restored",
+    );
+
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "ticket-1",
+        type: "ACCOUNT_RECOVERY",
+        status: "APPROVED",
+        relatedEmail: "user@example.com",
+      },
+      data: {
+        status: "RESOLVED",
+        resolvedAt: expect.any(Date),
+        archivedAt: null,
+      },
+    });
+    expect(txMock.user.findUnique).not.toHaveBeenCalled();
+    expect(txMock.user.update).not.toHaveBeenCalled();
+    expect(txMock.refreshToken.deleteMany).not.toHaveBeenCalled();
+  });
+
   it("restores the original account and invalidates its previous sessions", async () => {
     prismaMock.supportTicket.findUnique.mockResolvedValue({
       id: "ticket-1",
@@ -257,6 +289,7 @@ describe("SupportService public ticket access and account recovery", () => {
       status: "APPROVED",
       relatedEmail: "user@example.com",
     });
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 1 });
     txMock.user.findUnique.mockResolvedValue({
       id: "user-1",
       deletedAt: new Date(),
@@ -275,6 +308,20 @@ describe("SupportService public ticket access and account recovery", () => {
 
     const result = await createService().restoreAccount("ticket-1");
     expect(result.user.deletedAt).toBeNull();
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "ticket-1",
+        type: "ACCOUNT_RECOVERY",
+        status: "APPROVED",
+        relatedEmail: "user@example.com",
+      },
+      data: {
+        status: "RESOLVED",
+        resolvedAt: expect.any(Date),
+        archivedAt: null,
+      },
+    });
+    expect(txMock.supportTicket.update).not.toHaveBeenCalled();
     expect(txMock.user.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "user-1" },

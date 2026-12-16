@@ -542,16 +542,34 @@ export class SupportService {
     if (!enabled && user.role !== "SUPPORT")
       throw new ConflictError("User is not a support agent");
     return this.repository.client.$transaction(async (tx) => {
-      const updated = await tx.user.update({
-        where: { id: user.id },
+      const updated = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          role: user.role,
+          deletedAt: null,
+          isSuspended: false,
+        },
         data: {
           role: enabled ? "SUPPORT" : "USER",
           tokenVersion: { increment: 1 },
         },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictError(
+          "User access changed before support-agent permissions could be updated",
+        );
+      }
+
+      const updatedUser = await tx.user.findUnique({
+        where: { id: user.id },
         select: { id: true, email: true, role: true },
       });
+      if (!updatedUser) {
+        throw new ResourceNotFoundError("Eligible user not found");
+      }
+
       await tx.refreshToken.deleteMany({ where: { userId: user.id } });
-      return updated;
+      return updatedUser;
     });
   }
 

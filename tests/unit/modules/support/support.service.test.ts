@@ -3,7 +3,7 @@ import crypto from "crypto";
 
 const { prismaMock, txMock } = vi.hoisted(() => {
   const txMock = {
-    user: { findUnique: vi.fn(), update: vi.fn() },
+    user: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     refreshToken: { deleteMany: vi.fn() },
     supportTicket: {
       findUnique: vi.fn(),
@@ -723,7 +723,8 @@ describe("SupportService public ticket access and account recovery", () => {
       deletedAt: null,
       isSuspended: false,
     });
-    txMock.user.update.mockResolvedValue({
+    txMock.user.updateMany.mockResolvedValue({ count: 1 });
+    txMock.user.findUnique.mockResolvedValue({
       id: "user-2",
       email: "agent@example.com",
       role: "SUPPORT",
@@ -732,18 +733,55 @@ describe("SupportService public ticket access and account recovery", () => {
     await expect(
       createService().setAgentAccess("agent@example.com", true),
     ).resolves.toMatchObject({ role: "SUPPORT" });
-    expect(txMock.user.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "user-2" },
-        data: expect.objectContaining({
-          role: "SUPPORT",
-          tokenVersion: { increment: 1 },
-        }),
-      }),
-    );
+    expect(txMock.user.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "user-2",
+        role: "USER",
+        deletedAt: null,
+        isSuspended: false,
+      },
+      data: {
+        role: "SUPPORT",
+        tokenVersion: { increment: 1 },
+      },
+    });
+    expect(txMock.user.findUnique).toHaveBeenCalledWith({
+      where: { id: "user-2" },
+      select: { id: true, email: true, role: true },
+    });
     expect(txMock.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: { userId: "user-2" },
     });
+  });
+
+  it("rejects stale agent-access changes after the account state changes", async () => {
+    prismaMock.user.findUnique.mockResolvedValue({
+      id: "user-2",
+      email: "agent@example.com",
+      role: "USER",
+      deletedAt: null,
+      isSuspended: false,
+    });
+    txMock.user.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      createService().setAgentAccess("agent@example.com", true),
+    ).rejects.toThrow("User access changed before support-agent permissions");
+
+    expect(txMock.user.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "user-2",
+        role: "USER",
+        deletedAt: null,
+        isSuspended: false,
+      },
+      data: {
+        role: "SUPPORT",
+        tokenVersion: { increment: 1 },
+      },
+    });
+    expect(txMock.user.findUnique).not.toHaveBeenCalled();
+    expect(txMock.refreshToken.deleteMany).not.toHaveBeenCalled();
   });
 
   it("rejects support access for a deleted or locked account", async () => {

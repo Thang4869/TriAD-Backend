@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from "express";
+import { trace, isSpanContextValid } from "@opentelemetry/api";
 import { logger } from "@core/logger/winston";
 
 const sensitiveFields = [
@@ -24,6 +25,16 @@ const sanitizeBody = (body: unknown): unknown => {
 
 type AppRequest = Request & { requestId?: string };
 
+const getTraceContext = () => {
+  const spanContext = trace.getActiveSpan()?.spanContext();
+  if (!spanContext || !isSpanContextValid(spanContext)) return {};
+
+  return {
+    traceId: spanContext.traceId,
+    spanId: spanContext.spanId,
+  };
+};
+
 export const requestLogger = (
   req: Request,
   res: Response,
@@ -32,9 +43,11 @@ export const requestLogger = (
   const start = Date.now();
   const { method, url, query, body, ip, headers } = req;
   const requestId = (req as AppRequest).requestId || "N/A";
+  const traceContext = getTraceContext();
 
   logger.info(`Incoming ${method} ${url}`, {
     requestId,
+    ...traceContext,
     method,
     url,
     query,
@@ -47,6 +60,7 @@ export const requestLogger = (
     const duration = Date.now() - start;
     logger.info(`Response ${method} ${url} - ${res.statusCode}`, {
       requestId,
+      ...traceContext,
       status: res.statusCode,
       duration: `${duration}ms`,
     });

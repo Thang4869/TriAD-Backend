@@ -23,6 +23,7 @@ describe("Config validation", () => {
     process.env.FRONTEND_URL = "http://localhost:3000";
     process.env.CORS_ORIGIN = "http://localhost:3000";
     process.env.API_EDGE_SECRET = "test-api-edge-secret-at-least-32-characters";
+    delete process.env.METRICS_BEARER_TOKEN;
     process.env.SMTP_HOST = "smtp.test.com";
     process.env.SMTP_USER = "user";
     process.env.SMTP_PASS = "pass";
@@ -340,4 +341,28 @@ describe("Config validation", () => {
     const { config } = await import("@config");
     expect(config.CORS_ORIGIN).toEqual([]);
   });
+  it("normalizes an empty METRICS_BEARER_TOKEN to undefined", async () => {
+    process.env.METRICS_BEARER_TOKEN = "";
+
+    const { config } = await import("@config");
+
+    expect(config.METRICS_BEARER_TOKEN).toBeUndefined();
+  });
+
+  it("accepts a high-entropy URL-safe metrics bearer token", async () => {
+    process.env.METRICS_BEARER_TOKEN = "a".repeat(64);
+
+    const { config } = await import("@config");
+
+    expect(config.METRICS_BEARER_TOKEN).toBe("a".repeat(64));
+  });
+
+  it("rejects a metrics bearer token shorter than 32 characters", async () => {
+    process.env.METRICS_BEARER_TOKEN = "too-short";
+
+    await expect(import("@config")).rejects.toThrow(
+      "Invalid configuration in test environment",
+    );
+  });
+
 });

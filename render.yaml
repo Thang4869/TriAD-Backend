@@ -57,6 +57,9 @@ projects:
               # Required in production; provision a unique 32-256 character secret in Render.
               - key: API_EDGE_SECRET
                 sync: false
+              # Optional; enables only the Bearer-authenticated production /metrics route.
+              - key: METRICS_BEARER_TOKEN
+                sync: false
               - key: SMTP_HOST
                 sync: false
               - key: SMTP_PORT

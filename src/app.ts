@@ -113,7 +113,6 @@ app.use(metricsMiddleware);
 app.use(json({ limit: "100kb" }));
 app.use(urlencoded({ extended: true, limit: "100kb" }));
 
-type AppRequest = Request & { requestId?: string };
 
 app.use("/api", rateLimiter());
 

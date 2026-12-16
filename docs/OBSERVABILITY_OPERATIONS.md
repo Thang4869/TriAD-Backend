@@ -10,9 +10,34 @@
 
 - Hosted OTLP trace ingestion and trace visibility were verified on 2026-11-25. That proves trace ingestion, not alert coverage or a service-level objective.
 - The application already registers Prometheus metrics for HTTP traffic, checkout, outbox, projections, queues, token-store failures and rate limiting.
-- The `/metrics` route is mounted only outside production in `src/app.ts`. Production deliberately does not expose it publicly.
-- The current Render Blueprint configures the OTLP trace exporter only. No hosted Prometheus scrape, remote-write or OTLP metrics pipeline is declared in this repository.
-- Therefore, Prometheus metric names in the source are not evidence that those metrics are queryable in Grafana Cloud. Do not provision metric alerts against an unverified datasource or expose `/metrics` publicly to make a dashboard work.
+- The `/metrics` route is mounted in production only when `METRICS_BEARER_TOKEN` is configured; the route then requires a dedicated Bearer credential. Without the secret, production returns 404.
+- The current hosted ingestion design uses Grafana Cloud Metrics Endpoint to scrape the existing Prometheus registry over HTTPS. This is separate from the OTLP trace exporter.
+- Prometheus metric names in the source are not evidence that those metrics are queryable in Grafana Cloud. Verify scrape health and query results before provisioning metric alerts.
+
+## Secure Prometheus metrics scrape
+
+The application reuses the existing `prom-client` registry and HTTP request middleware. It does not create a second metric pipeline or expose an unauthenticated production endpoint.
+
+### Render configuration
+
+1. Generate a unique high-entropy token, for example with `openssl rand -hex 32`.
+2. Add it to the Render service `triad-api-staging` as the secret environment variable `METRICS_BEARER_TOKEN`. Do not commit it, paste it into chat, or include it in a URL.
+3. Deploy the commit containing the protected route. If the secret is absent, production keeps `/metrics` unavailable (404). With the secret configured, requests without a valid Bearer token receive 401.
+4. The endpoint sets `Cache-Control: no-store`; authentication compares fixed-length SHA-256 digests with a timing-safe comparison. The credential is not logged or returned.
+
+### Grafana Cloud configuration
+
+Use the Grafana Cloud **Metrics Endpoint** integration (Connections → Metrics Endpoint) with:
+
+- URL: `https://triad-api-staging.onrender.com/metrics/`
+- Authentication: **Bearer token**, using the same value stored in Render.
+- Scrape interval: begin with the integration's supported default; tune only after observing ingestion and service load.
+
+Grafana documents that Metrics Endpoint scrapes HTTPS Prometheus/OpenMetrics endpoints and supports Bearer authentication: [Metrics Endpoint integration](https://grafana.com/docs/grafana-cloud/observe-and-act/monitor-infrastructure/integrations/integration-reference/integration-metrics-endpoint/).
+
+This pull-based design does **not** require a Grafana `metrics:write` token. That credential belongs to push ingestion; do not create or store one for this scrape integration. Keep the Render scrape token separate from the existing Grafana OTLP trace credential.
+
+After configuring the scrape job, verify its health in Grafana Cloud and query representative existing series such as `triad_backend_http_requests_total` and `triad_backend_http_request_duration_seconds_bucket`. Only then mark hosted metrics ingestion complete. Do not infer ingestion from a successful HTTP scrape alone.
 
 ## Request-to-trace correlation
 
@@ -63,7 +88,8 @@ Alert routing, contact ownership, notification delivery and resolved-notificatio
 
 ## Remaining acceptance work
 
-- [ ] Select and verify a secure hosted metrics ingestion path. Do not expose production `/metrics` publicly.
+- [x] Implement a dedicated Bearer-authenticated production `/metrics` route; it remains disabled until `METRICS_BEARER_TOKEN` is set.
+- [ ] Configure Grafana Cloud Metrics Endpoint with the Render secret and verify scrape health.
 - [ ] Confirm the Grafana Cloud metrics datasource UID and that each required metric is present with expected labels.
 - [ ] Provision a service dashboard using only verified datasource UIDs and tested queries.
 - [ ] Provision actionable alerts with severity, owner, runbook URL, no-data behavior and notification policy.

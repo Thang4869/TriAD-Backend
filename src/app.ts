@@ -37,6 +37,7 @@ import {
 import { composeHealthRoutes } from "@/composition/create-health-routes";
 import { metricsMiddleware } from "@core/metrics/metrics.middleware";
 import { metricsRoutes } from "@core/metrics/metrics.routes";
+import { createMetricsAuthMiddleware } from "@core/metrics/metrics.auth.middleware";
 import { csrfProtection } from "@shared/middlewares/csrf.middleware";
 import { AuthorizationError } from "@shared/errors/application-error";
 
@@ -146,6 +147,12 @@ app.use("/api/admin/support", staffSupportRoutes);
 app.use("/health", composeHealthRoutes());
 if (!config.isProduction) {
   app.use("/metrics", metricsRoutes);
+} else if (config.METRICS_BEARER_TOKEN) {
+  app.use(
+    "/metrics",
+    createMetricsAuthMiddleware(config.METRICS_BEARER_TOKEN),
+    metricsRoutes,
+  );
 }
 
 app.use(notFoundHandler);

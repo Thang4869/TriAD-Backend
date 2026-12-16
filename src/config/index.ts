@@ -65,6 +65,10 @@ const configSchema = z
       (value) => (value === "" ? undefined : value),
       z.string().min(32).max(256).optional(),
     ),
+    METRICS_BEARER_TOKEN: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().min(32).max(256).regex(/^[A-Za-z0-9_-]+$/).optional(),
+    ),
 
     RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60000),
     RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),

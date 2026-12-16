@@ -35,10 +35,7 @@ export function createMetricsAuthMiddleware(
         ? /^Bearer ([A-Za-z0-9_-]{32,256})$/i.exec(authorization)
         : null;
 
-    if (
-      !match ||
-      !timingSafeEqual(expectedDigest, digest(match[1]))
-    ) {
+    if (!match || !timingSafeEqual(expectedDigest, digest(match[1]))) {
       rejectMetricsRequest(res);
       return;
     }

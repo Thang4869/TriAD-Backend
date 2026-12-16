@@ -482,6 +482,25 @@ export class SupportService {
         "An approved account-recovery request is required",
       );
     return this.repository.client.$transaction(async (tx) => {
+      const claimed = await tx.supportTicket.updateMany({
+        where: {
+          id,
+          type: "ACCOUNT_RECOVERY",
+          status: "APPROVED",
+          relatedEmail: ticket.relatedEmail,
+        },
+        data: {
+          status: "RESOLVED",
+          resolvedAt: new Date(),
+          archivedAt: null,
+        },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictError(
+          "Account-recovery approval changed before the account could be restored",
+        );
+      }
+
       const user = await tx.user.findUnique({
         where: { email: ticket.relatedEmail! },
       });
@@ -497,14 +516,6 @@ export class SupportService {
         select: { id: true, email: true, deletedAt: true, isSuspended: true },
       });
       await tx.refreshToken.deleteMany({ where: { userId: user.id } });
-      await tx.supportTicket.update({
-        where: { id },
-        data: {
-          status: "RESOLVED",
-          resolvedAt: new Date(),
-          archivedAt: null,
-        },
-      });
       return { user: restored, ticketNumber: ticket.ticketNumber };
     });
   }

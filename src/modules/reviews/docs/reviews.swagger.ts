@@ -12,7 +12,15 @@
  *       - in: path
  *         name: productId
  *         required: true
- *         schema: { type: string, format: uuid }
+ *         schema:
+ *           oneOf:
+ *             - type: string
+ *               format: uuid
+ *             - type: string
+ *               minLength: 25
+ *               maxLength: 25
+ *               pattern: '^c[a-z0-9]{24}$'
+ *               description: Prisma CUID
  *       - in: query
  *         name: page
  *         schema: { type: integer, default: 1 }
@@ -36,7 +44,15 @@
  *             type: object
  *             required: [productId, rating, content]
  *             properties:
- *               productId: { type: string, format: uuid }
+ *               productId:
+ *                 oneOf:
+ *                   - type: string
+ *                     format: uuid
+ *                   - type: string
+ *                     minLength: 25
+ *                     maxLength: 25
+ *                     pattern: '^c[a-z0-9]{24}$'
+ *                     description: Prisma CUID
  *               rating: { type: integer, minimum: 1, maximum: 5 }
  *               content: { type: string, minLength: 3 }
  *     responses:
@@ -63,7 +79,7 @@
  *             - type: string
  *               minLength: 25
  *               maxLength: 25
- *               pattern: '^c[a-z0-9]{24}'
+ *               pattern: '^c[a-z0-9]{24}$'
  *               description: Prisma CUID
  *     responses:
  *       200:

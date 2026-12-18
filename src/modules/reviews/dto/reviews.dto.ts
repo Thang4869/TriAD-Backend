@@ -30,9 +30,17 @@ export const getReviewsQuerySchema = z.object({
   }),
 });
 
+export const reviewIdSchema = z.union(
+  [
+    z.string().uuid("Invalid review ID"),
+    z.string().cuid("Invalid review ID"),
+  ],
+  { error: "Invalid review ID" },
+);
+
 export const deleteReviewParamsSchema = z.object({
   params: z.object({
-    reviewId: z.string().uuid("Invalid review ID"),
+    reviewId: reviewIdSchema,
   }),
 });
 

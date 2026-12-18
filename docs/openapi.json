@@ -471,8 +471,17 @@
             "name": "reviewId",
             "required": true,
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "oneOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^c[a-z0-9]{24}$",
+                  "description": "Prisma CUID"
+                }
+              ]
             }
           }
         ],

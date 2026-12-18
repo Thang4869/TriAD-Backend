@@ -8,6 +8,7 @@ import {
 import { addItemSchema, updateItemSchema } from "@modules/cart/dto/cart.dto";
 import { checkoutSchema } from "@modules/checkout/dto/checkout.dto";
 import { updateOrderStatusSchema } from "@modules/orders/dto/orders.dto";
+import { deleteReviewParamsSchema } from "@modules/reviews/dto/reviews.dto";
 import { OrderStatus } from "@modules/orders/domain/order-status";
 
 type Schema = {
@@ -163,6 +164,7 @@ describe("OpenAPI contract", () => {
       "/api/cart/items/{productId}": ["put"],
       "/api/checkout": ["post"],
       "/api/orders/admin/{orderId}/status": ["patch"],
+      "/api/reviews/{reviewId}": ["delete"],
     };
 
     for (const [path, methods] of Object.entries(expected)) {
@@ -189,6 +191,9 @@ describe("OpenAPI contract", () => {
     updateOrderStatusSchema.parse({
       body: { status: fixtures.orderStatus.status },
       params: { orderId: fixtures.orderStatus.orderId },
+    });
+    deleteReviewParamsSchema.parse({
+      params: { reviewId: "cmj5h5b0s0000v7s0m4c0d0e1" },
     });
 
     const register = requestSchema("/api/auth/register", "post");
@@ -297,6 +302,16 @@ describe("OpenAPI contract", () => {
           name: "Idempotency-Key",
           required: true,
         }),
+      ]),
+    );
+
+    const reviewDeleteParameter = operation("/api/reviews/{reviewId}", "delete").parameters?.find(
+      (parameter) => parameter.name === "reviewId",
+    );
+    expect(reviewDeleteParameter?.schema?.oneOf).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ format: "uuid" }),
+        expect.objectContaining({ pattern: "^c[a-z0-9]{24}$" }),
       ]),
     );
 

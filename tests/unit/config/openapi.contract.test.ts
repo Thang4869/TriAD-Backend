@@ -305,9 +305,10 @@ describe("OpenAPI contract", () => {
       ]),
     );
 
-    const reviewDeleteParameter = operation("/api/reviews/{reviewId}", "delete").parameters?.find(
-      (parameter) => parameter.name === "reviewId",
-    );
+    const reviewDeleteParameter = operation(
+      "/api/reviews/{reviewId}",
+      "delete",
+    ).parameters?.find((parameter) => parameter.name === "reviewId");
     expect(reviewDeleteParameter?.schema?.oneOf).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ format: "uuid" }),
@@ -315,7 +316,10 @@ describe("OpenAPI contract", () => {
       ]),
     );
 
-    const status = requestSchema("/api/orders/admin/{orderId}/status", "patch");
+    const status = requestSchema(
+      "/api/orders/admin/{orderId}/status",
+      "patch",
+    );
     expect(status.required).toEqual(["status"]);
     expect(status.properties?.status?.enum).toEqual(Object.values(OrderStatus));
   });

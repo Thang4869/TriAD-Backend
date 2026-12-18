@@ -267,11 +267,10 @@ describe("OpenAPI contract", () => {
     expect(addCartItem.required).toEqual(["productId", "quantity"]);
     expect(addCartItem.properties?.productId?.oneOf).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ format: "uuid" }),
+        expect.objectContaining({ type: "string", format: "uuid" }),
         expect.objectContaining({
-          pattern: "^c[a-z0-9]{24}",
-          minLength: 25,
-          maxLength: 25,
+          type: "string",
+          pattern: "^c[a-z0-9]{24}$",
         }),
       ]),
     );

@@ -1,8 +1,16 @@
 import { z } from "zod";
 
+const productIdSchema = z.union(
+  [
+    z.string().uuid("Invalid product ID"),
+    z.string().cuid("Invalid product ID"),
+  ],
+  { error: "Invalid product ID" },
+);
+
 export const createReviewSchema = z.object({
   body: z.object({
-    productId: z.string().uuid("Invalid product ID"),
+    productId: productIdSchema,
     rating: z
       .number()
       .int()
@@ -26,7 +34,7 @@ export const getReviewsQuerySchema = z.object({
       .pipe(z.number().int().min(1).max(50)),
   }),
   params: z.object({
-    productId: z.string().uuid("Invalid product ID"),
+    productId: productIdSchema,
   }),
 });
 

@@ -24,6 +24,7 @@ type Schema = {
   exclusiveMinimum?: boolean | number;
   maximum?: number;
   minLength?: number;
+  maxLength?: number;
   minItems?: number;
   minProperties?: number;
   pattern?: string;
@@ -322,8 +323,13 @@ describe("OpenAPI contract", () => {
     ).parameters?.find((parameter) => parameter.name === "reviewId");
     expect(reviewDeleteParameter?.schema?.oneOf).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ format: "uuid" }),
-        expect.objectContaining({ pattern: "^c[a-z0-9]{24}" }),
+        expect.objectContaining({ type: "string", format: "uuid" }),
+        expect.objectContaining({
+          type: "string",
+          pattern: "^c[a-z0-9]{24}$",
+          minLength: 25,
+          maxLength: 25,
+        }),
       ]),
     );
 

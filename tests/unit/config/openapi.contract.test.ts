@@ -195,6 +195,14 @@ describe("OpenAPI contract", () => {
     deleteReviewParamsSchema.parse({
       params: { reviewId: "cmj5h5b0s0000v7s0m4c0d0e1" },
     });
+    deleteReviewParamsSchema.parse({
+      params: { reviewId: "550e8400-e29b-41d4-a716-446655440000" },
+    });
+    expect(
+      deleteReviewParamsSchema.safeParse({
+        params: { reviewId: "review-1" },
+      }).success,
+    ).toBe(false);
 
     const register = requestSchema("/api/auth/register", "post");
     expect(register.required).toEqual(
@@ -260,7 +268,11 @@ describe("OpenAPI contract", () => {
     expect(addCartItem.properties?.productId?.oneOf).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ format: "uuid" }),
-        expect.objectContaining({ pattern: "^c[a-z0-9]{24}" }),
+        expect.objectContaining({
+          pattern: "^c[a-z0-9]{24}",
+          minLength: 25,
+          maxLength: 25,
+        }),
       ]),
     );
     expect(addCartItem.properties?.quantity).toMatchObject({

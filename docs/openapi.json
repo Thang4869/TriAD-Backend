@@ -478,7 +478,9 @@
                 },
                 {
                   "type": "string",
-                  "pattern": "^c[a-z0-9]{24}$",
+                  "minLength": 25,
+                  "maxLength": 25,
+                  "pattern": "^c[a-z0-9]{24}",
                   "description": "Prisma CUID"
                 }
               ]

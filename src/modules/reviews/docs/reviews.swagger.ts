@@ -61,89 +61,9 @@
  *             - type: string
  *               format: uuid
  *             - type: string
- *               pattern: '^c[a-z0-9]{24}
- *         description: Không có quyền xoá đánh giá của người khác
- *       404:
- *         description: Không tìm thấy đánh giá
- *
- * /api/reviews/admin/all:
- *   get:
- *     summary: "[Admin] Lấy toàn bộ đánh giá trong hệ thống"
- *     tags: [Reviews]
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - in: query
- *         name: page
- *         schema: { type: integer, default: 1 }
- *       - in: query
- *         name: limit
- *         schema: { type: integer, default: 10 }
- *     responses:
- *       200:
- *         description: Danh sách đánh giá toàn hệ thống
- *       403:
- *         description: Không có quyền admin
- */
-export {};
-
- *               description: Prisma CUID
- *     responses:
- *       200:
- *         description: Đánh giá đã bị xoá
- *       403:
- *         description: Không có quyền xoá đánh giá của người khác
- *       404:
- *         description: Không tìm thấy đánh giá
- *
- * /api/reviews/admin/all:
- *   get:
- *     summary: "[Admin] Lấy toàn bộ đánh giá trong hệ thống"
- *     tags: [Reviews]
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - in: query
- *         name: page
- *         schema: { type: integer, default: 1 }
- *       - in: query
- *         name: limit
- *         schema: { type: integer, default: 10 }
- *     responses:
- *       200:
- *         description: Danh sách đánh giá toàn hệ thống
- *       403:
- *         description: Không có quyền admin
- */
-export {};
-
- *               description: Prisma CUID
- *     responses:
- *       200:
- *         description: Đánh giá đã bị xoá
- *       403:
- *         description: Không có quyền xoá đánh giá của người khác
- *       404:
- *         description: Không tìm thấy đánh giá
- *
- * /api/reviews/admin/all:
- *   get:
- *     summary: "[Admin] Lấy toàn bộ đánh giá trong hệ thống"
- *     tags: [Reviews]
- *     security: [{ bearerAuth: [] }]
- *     parameters:
- *       - in: query
- *         name: page
- *         schema: { type: integer, default: 1 }
- *       - in: query
- *         name: limit
- *         schema: { type: integer, default: 10 }
- *     responses:
- *       200:
- *         description: Danh sách đánh giá toàn hệ thống
- *       403:
- *         description: Không có quyền admin
- */
-export {};
-
+ *               minLength: 25
+ *               maxLength: 25
+ *               pattern: '^c[a-z0-9]{24}'
  *               description: Prisma CUID
  *     responses:
  *       200:

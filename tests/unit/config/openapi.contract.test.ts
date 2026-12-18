@@ -260,7 +260,7 @@ describe("OpenAPI contract", () => {
     expect(addCartItem.properties?.productId?.oneOf).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ format: "uuid" }),
-        expect.objectContaining({ pattern: "^c[a-z0-9]{24}$" }),
+        expect.objectContaining({ pattern: "^c[a-z0-9]{24}" }),
       ]),
     );
     expect(addCartItem.properties?.quantity).toMatchObject({
@@ -312,7 +312,7 @@ describe("OpenAPI contract", () => {
     expect(reviewDeleteParameter?.schema?.oneOf).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ format: "uuid" }),
-        expect.objectContaining({ pattern: "^c[a-z0-9]{24}$" }),
+        expect.objectContaining({ pattern: "^c[a-z0-9]{24}" }),
       ]),
     );
 

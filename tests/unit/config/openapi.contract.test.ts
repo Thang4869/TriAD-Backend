@@ -8,6 +8,7 @@ import {
 import { addItemSchema, updateItemSchema } from "@modules/cart/dto/cart.dto";
 import { checkoutSchema } from "@modules/checkout/dto/checkout.dto";
 import { updateOrderStatusSchema } from "@modules/orders/dto/orders.dto";
+import { deleteReviewParamsSchema } from "@modules/reviews/dto/reviews.dto";
 import { OrderStatus } from "@modules/orders/domain/order-status";
 
 type Schema = {
@@ -163,6 +164,7 @@ describe("OpenAPI contract", () => {
       "/api/cart/items/{productId}": ["put"],
       "/api/checkout": ["post"],
       "/api/orders/admin/{orderId}/status": ["patch"],
+      "/api/reviews/{reviewId}": ["delete"],
     };
 
     for (const [path, methods] of Object.entries(expected)) {
@@ -190,6 +192,17 @@ describe("OpenAPI contract", () => {
       body: { status: fixtures.orderStatus.status },
       params: { orderId: fixtures.orderStatus.orderId },
     });
+    deleteReviewParamsSchema.parse({
+      params: { reviewId: "cmj5h5b0s0000v7s0m4c0d0e1" },
+    });
+    deleteReviewParamsSchema.parse({
+      params: { reviewId: "550e8400-e29b-41d4-a716-446655440000" },
+    });
+    expect(
+      deleteReviewParamsSchema.safeParse({
+        params: { reviewId: "review-1" },
+      }).success,
+    ).toBe(false);
 
     const register = requestSchema("/api/auth/register", "post");
     expect(register.required).toEqual(
@@ -254,8 +267,11 @@ describe("OpenAPI contract", () => {
     expect(addCartItem.required).toEqual(["productId", "quantity"]);
     expect(addCartItem.properties?.productId?.oneOf).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ format: "uuid" }),
-        expect.objectContaining({ pattern: "^c[a-z0-9]{24}$" }),
+        expect.objectContaining({ type: "string", format: "uuid" }),
+        expect.objectContaining({
+          type: "string",
+          pattern: "^c[a-z0-9]{24}$",
+        }),
       ]),
     );
     expect(addCartItem.properties?.quantity).toMatchObject({
@@ -300,7 +316,21 @@ describe("OpenAPI contract", () => {
       ]),
     );
 
-    const status = requestSchema("/api/orders/admin/{orderId}/status", "patch");
+    const reviewDeleteParameter = operation(
+      "/api/reviews/{reviewId}",
+      "delete",
+    ).parameters?.find((parameter) => parameter.name === "reviewId");
+    expect(reviewDeleteParameter?.schema?.oneOf).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ format: "uuid" }),
+        expect.objectContaining({ pattern: "^c[a-z0-9]{24}" }),
+      ]),
+    );
+
+    const status = requestSchema(
+      "/api/orders/admin/{orderId}/status",
+      "patch",
+    );
     expect(status.required).toEqual(["status"]);
     expect(status.properties?.status?.enum).toEqual(Object.values(OrderStatus));
   });

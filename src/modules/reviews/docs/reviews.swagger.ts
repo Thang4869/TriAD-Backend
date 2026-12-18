@@ -56,7 +56,15 @@
  *       - in: path
  *         name: reviewId
  *         required: true
- *         schema: { type: string, format: uuid }
+ *         schema:
+ *           oneOf:
+ *             - type: string
+ *               format: uuid
+ *             - type: string
+ *               minLength: 25
+ *               maxLength: 25
+ *               pattern: '^c[a-z0-9]{24}'
+ *               description: Prisma CUID
  *     responses:
  *       200:
  *         description: Đánh giá đã bị xoá

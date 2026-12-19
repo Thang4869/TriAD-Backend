@@ -537,28 +537,57 @@ describe("SupportService public ticket access and account recovery", () => {
     expect(prismaMock.supportTicketMessage.create).not.toHaveBeenCalled();
   });
 
-  it("restores an archived ticket without changing its completed status", async () => {
+  it("restores an archived ticket only when its observed archive timestamp is unchanged", async () => {
+    const archivedAt = new Date("2026-12-19T10:00:00.000Z");
     prismaMock.supportTicket.findUnique.mockResolvedValue({
       id: "ticket-1",
       status: "RESOLVED",
-      archivedAt: new Date(),
+      archivedAt,
     });
-    prismaMock.supportTicket.update.mockResolvedValue({
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 1 });
+    txMock.supportTicket.findUnique.mockResolvedValue({
       id: "ticket-1",
+      ticketNumber: "SUP-2026-ABCD1234",
       status: "RESOLVED",
       archivedAt: null,
     });
+
     await expect(
       createService().restoreArchivedTicket("ticket-1"),
     ).resolves.toMatchObject({
       status: "RESOLVED",
       archivedAt: null,
     });
-    expect(prismaMock.supportTicket.update).toHaveBeenCalledWith({
-      where: { id: "ticket-1" },
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: { id: "ticket-1", archivedAt },
       data: { archivedAt: null, resolvedAt: expect.any(Date) },
+    });
+    expect(txMock.supportTicket.findUnique).toHaveBeenCalledWith({
+      where: { id: "ticket-1" },
       select: { id: true, ticketNumber: true, status: true, archivedAt: true },
     });
+    expect(prismaMock.supportTicket.update).not.toHaveBeenCalled();
+  });
+
+  it("rejects a stale restore when the ticket was restored and archived again", async () => {
+    const previousArchive = new Date("2026-12-19T10:00:00.000Z");
+    prismaMock.supportTicket.findUnique.mockResolvedValue({
+      id: "ticket-1",
+      status: "RESOLVED",
+      archivedAt: previousArchive,
+    });
+    txMock.supportTicket.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      createService().restoreArchivedTicket("ticket-1"),
+    ).rejects.toThrow("archive state changed before it could be restored");
+
+    expect(txMock.supportTicket.updateMany).toHaveBeenCalledWith({
+      where: { id: "ticket-1", archivedAt: previousArchive },
+      data: { archivedAt: null, resolvedAt: expect.any(Date) },
+    });
+    expect(txMock.supportTicket.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.supportTicket.update).not.toHaveBeenCalled();
   });
 
   it("returns global ticket counts grouped by status and type", async () => {

@@ -93,6 +93,49 @@ async function archiveTicket(id: string) {
 }
 
 describe("Support archive concurrency (real PostgreSQL)", () => {
+  it("does not let a stale restore undo a subsequent archive", async () => {
+    const { ticket, staffUser } = await createTicket();
+    const originalArchive = new Date("2026-12-19T10:00:00.000Z");
+    await prisma.supportTicket.update({
+      where: { id: ticket.id },
+      data: { archivedAt: originalArchive },
+    });
+    const readCompleted = deferred();
+    const releaseRead = deferred();
+    const staleRestore = createService({
+      pauseAfterInitialRead: { readCompleted, releaseRead },
+    });
+    const currentRestore = createService();
+
+    try {
+      const pendingRestore = staleRestore.restoreArchivedTicket(ticket.id);
+      await readCompleted.promise;
+
+      await expect(
+        currentRestore.restoreArchivedTicket(ticket.id),
+      ).resolves.toMatchObject({ archivedAt: null });
+      const rearchivedAt = new Date("2026-12-19T10:01:00.000Z");
+      await prisma.supportTicket.update({
+        where: { id: ticket.id },
+        data: { archivedAt: rearchivedAt },
+      });
+
+      releaseRead.resolve();
+      await expect(pendingRestore).rejects.toMatchObject({
+        code: "APPLICATION.CONFLICT",
+      });
+      await expect(
+        prisma.supportTicket.findUniqueOrThrow({ where: { id: ticket.id } }),
+      ).resolves.toMatchObject({
+        archivedAt: rearchivedAt,
+      });
+    } finally {
+      releaseRead.resolve();
+      await prisma.supportTicket.deleteMany({ where: { id: ticket.id } });
+      await prisma.user.deleteMany({ where: { id: staffUser.id } });
+    }
+  });
+
   it("does not archive a ticket when its status changes after the initial archive read", async () => {
     const { ticket, staffUser } = await createTicket();
     const readCompleted = deferred();

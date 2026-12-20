@@ -2,6 +2,8 @@
 
 TriAD is a **small independent engineering project**, not a tutorial framework or a substitute for your own design decisions. It is public under [MIT](../LICENSE) so readers can inspect, run and adapt the parts they understand.
 
+For source-linked design decisions and interview walkthroughs, see the [Backend architecture and interview guide](ARCHITECTURE_INTERVIEW_GUIDE.md).
+
 ## A suggested technical journey
 
 | Stage                        | Follow these files                                                                                                                                                                      | Engineering question to answer                                                |

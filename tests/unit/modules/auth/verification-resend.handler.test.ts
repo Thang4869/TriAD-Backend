@@ -76,12 +76,15 @@ describe("VerificationResendHandler", () => {
       sendVerificationEmail,
     } = createHandler();
     vi.mocked(isCurrentEmailVerificationToken).mockResolvedValueOnce(false);
+
+    await handler.handle(new VerificationEmailResendRequestedEvent(user.id));
+
     const expiredEvent = new VerificationEmailResendRequestedEvent(user.id);
     Object.defineProperty(expiredEvent, "occurredAt", {
       value: new Date(Date.now() - 16 * 60 * 1000),
     });
-
     await handler.handle(expiredEvent);
+
     vi.mocked(findUserById).mockResolvedValueOnce(null);
     await handler.handle(new VerificationEmailResendRequestedEvent(user.id));
 

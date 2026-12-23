@@ -25,9 +25,9 @@ Latest repository heads and CI evidence:
 - Backend `main` at the 2026-12-24 documentation review: `933ad8b488ce7f64bcf2f2828baaa190b5c72654` (includes merged PR #368). This is a repository head, not evidence of a new staging deployment.
 - The last recorded staging source remains `606e9b2d218dcafe6adf474019fad0212d003065`; no newer deployment is asserted here.
 - Frontend `main`: `7cd5d60` (merge PR #110, 2026-11-23).
-- Backend staging source remains `606e9b2`; do not confuse the deployed source SHA with the later repository heads. Historical CI run IDs below refer to their original SHAs, not these current heads.
+Historical CI run IDs below refer to their original SHAs, not the current repository head or the last recorded staging source.
 
-Issue [#141](https://github.com/Thang4869/TriAD-Backend/issues/141) is closed / completed; its scoped observability acceptance Grafana Cloud Free receives OTLP traces from the live
+Issue [#141](https://github.com/Thang4869/TriAD-Backend/issues/141) is closed / completed. Its scoped observability acceptance verified that Grafana Cloud Free receives OTLP traces from the live
 `triad-api-staging` service. The deployed configuration enables tracing and
 uses the Grafana OTLP gateway with HTTP/protobuf and authenticated export.
 Sanitized exporter diagnostics are deployed; credentials, authorization

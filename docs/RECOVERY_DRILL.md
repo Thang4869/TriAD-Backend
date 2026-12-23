@@ -78,12 +78,11 @@ This is a local recovery benchmark, **not a production RTO guarantee**.
 - Test authenticated API requests and safe cutover/rollback.
 - Record separate staging/deployment recovery evidence.
 
-**Issue #143 remains OPEN** until the required acceptance criteria
-are satisfied. The snapshot boundary test does not establish actual RPO.
+Issue [#143](https://github.com/Thang4869/TriAD-Backend/issues/143) was subsequently closed / completed on 2026-11-20 for the selected free-demo backup/restore scope. The production-like objectives listed above (formal RTO/RPO, PITR and multi-day unattended reliability) remain unproven and were not implied by that closure.
 
 ---
 
-## Production-like acceptance (still OPEN)
+## Further production objectives (not included in closed Issue #143 scope)
 
 In a _separate_ staging environment, document backup schedule, retention, encryption/key recovery, restore operator and off-host storage. Restore to a new environment, apply/reconcile migrations, rebuild projections and replay eligible outbox items safely. Verify queue consumer restart, read-only/draining cutover and sample authenticated API requests. Measure recovery **from incident declared to service healthy** (RTO) and actual time gap between last committed write and durable recovered record (RPO) with timestamps, not benchmark inference. Record rollback procedures and explicitly approve RTO/RPO targets before calling I9 CLOSED.
 

@@ -14,7 +14,7 @@ export class VerificationResendHandler {
   constructor(
     private readonly repository: Pick<
       IAuthRepository,
-      "findUserById" | "isCurrentEmailVerificationToken"
+      "findUserById" | "activateEmailVerificationToken"
     >,
     private readonly emailService: EmailService,
   ) {}
@@ -29,19 +29,16 @@ export class VerificationResendHandler {
       )
       .digest("hex");
     const tokenHash = createHash("sha256").update(token).digest("hex");
-    const isCurrent = await this.repository.isCurrentEmailVerificationToken(
+    // Start the 15-minute lifetime when the queue accepts the delivery intent,
+    // not when the outbox event was first committed. This keeps delayed retries usable.
+    const activated = await this.repository.activateEmailVerificationToken(
       user.id,
       tokenHash,
-      new Date(),
+      new Date(Date.now() + VERIFY_EMAIL_TTL_MS),
     );
 
-    // Superseded, consumed, expired or unavailable tokens must never be mailed.
-    if (
-      !isCurrent ||
-      Date.now() >= event.occurredAt.getTime() + VERIFY_EMAIL_TTL_MS
-    ) {
-      return;
-    }
+    // A newer resend, verification, suspension or deletion makes this event obsolete.
+    if (!activated) return;
 
     const verifyUrl = `${config.FRONTEND_URL}/verify-email?token=${token}`;
     await this.emailService.sendVerificationEmail(

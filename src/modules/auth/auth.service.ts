@@ -13,15 +13,10 @@ import type {
 import { EmailService } from "@shared/services/email.service";
 import { TokenService } from "./services/token.service";
 import { TwoFactorService } from "./services/two-factor.service";
-import {
-  AuthUserResponse,
-  toAuthUserResponse,
-  toEntityData,
-} from "./auth.mapper";
+import { AuthUserResponse, toAuthUserResponse } from "./auth.mapper";
 import config from "@config";
 import { logger } from "@core/logger/winston";
 import type { AuditService } from "@modules/admin/audit/application/audit.service";
-import { User as UserEntity } from "../users/domain/user.entity";
 import type { OAuthIdentity } from "./application/ports/oauth-identity";
 import {
   OAuthIdentityUntrustedError,
@@ -80,50 +75,23 @@ export class AuthService {
   }
 
   async verifyEmail(token: string) {
-    const userId = await this.tokenStore.get(`email-verify:${token}`);
-    if (!userId)
-      throw new ValidationError("Verification link is invalid or has expired");
-
-    const foundUser = await this.repository.findUserById(userId);
-    if (!foundUser) throw new ValidationError("User not found");
-    if (foundUser.isSuspended || foundUser.deletedAt) {
-      throw new AuthenticationError("Account is locked or unavailable");
-    }
-
-    if (foundUser.isVerified) {
-      const consumedUserId = await this.tokenStore.getAndDelete(
-        `email-verify:${token}`,
-      );
-      if (consumedUserId !== userId) {
-        throw new ValidationError(
-          "Verification link is invalid or has expired",
-        );
-      }
-      if (foundUser.is2FAEnabled) {
-        return this.createTwoFactorChallenge(foundUser.id);
-      }
-      return this.tokenService.generateTokens(foundUser);
-    }
-
-    const user = UserEntity.hydrate(toEntityData(foundUser));
-    user.verify();
-
-    // Persist verification before atomically consuming the one-use link.
-    // If persistence fails, the token remains available for a safe retry.
-    const updatedUser = await this.repository.updateUser(user.id, {
-      isVerified: true,
-    });
-    const consumedUserId = await this.tokenStore.getAndDelete(
-      `email-verify:${token}`,
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const verifiedUser = await this.repository.consumeEmailVerificationToken(
+      tokenHash,
+      new Date(),
     );
-    if (consumedUserId !== userId) {
-      throw new ValidationError("Verification link is invalid or has expired");
+
+    if (!verifiedUser) {
+      throw new ValidationError(
+        "Verification link is invalid, expired, or already used",
+      );
     }
-    // UserEmailVerified has no durable subscriber; do not publish best-effort events.
-    if (updatedUser.is2FAEnabled) {
-      return this.createTwoFactorChallenge(updatedUser.id);
+
+    if (verifiedUser.is2FAEnabled) {
+      return this.createTwoFactorChallenge(verifiedUser.id);
     }
-    return this.tokenService.generateTokens(updatedUser);
+
+    return this.tokenService.generateTokens(verifiedUser);
   }
 
   async resendVerificationEmail(email: string) {
@@ -532,11 +500,19 @@ export class AuthService {
 
   private async sendVerificationEmail(user: AuthUser) {
     const verificationToken = crypto.randomBytes(32).toString("hex");
-    await this.tokenStore.set(
-      `email-verify:${verificationToken}`,
+    const issuedAt = new Date();
+    const tokenHash = crypto.createHash("sha256")
+      .update(verificationToken)
+      .digest("hex");
+    const issued = await this.repository.issueEmailVerificationToken(
       user.id,
-      15 * 60,
+      tokenHash,
+      new Date(issuedAt.getTime() + 15 * 60 * 1000),
+      "RESEND",
     );
+
+    if (!issued) return;
+
     const verifyUrl = `${config.FRONTEND_URL}/verify-email?token=${verificationToken}`;
     await this.emailService.sendVerificationEmail(
       { email: user.email, firstName: user.firstName },

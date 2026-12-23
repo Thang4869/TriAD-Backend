@@ -22,7 +22,6 @@ export function registerDomainEventHandlers(container: Container): void {
     (c) =>
       new RegistrationVerificationHandler(
         c.resolve(TOKENS.AuthRepository),
-        c.resolve(TOKENS.TokenStore),
         c.resolve(TOKENS.EmailService),
       ),
   );

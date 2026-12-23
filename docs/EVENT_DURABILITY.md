@@ -12,7 +12,7 @@
 | `ReviewCreated` / `ReviewDeleted` → product rating projection          | `PrismaReviewsRepository`; `ProductCatalogRatingProjectionHandler:<eventName>`                                  | **Durable (already implemented)**: review mutation and outbox commit together. Handler recomputes rating and has per-event/per-handler completion tracking. If outbox write fails, transaction rolls back.                                                                                          |
 | `UserEmailVerified`                                                    | `User.verify()` emits internally; no subscribed handler in `wire-domain-events.ts`                              | **Local only**: no downstream side effect currently. Not persisted or published. If a consumer is introduced, reassess durability together with the user update transaction.                                                                                                                        |
 | `UserPasswordChanged`, `UserTwoFactorEnabled`, `UserTwoFactorDisabled` | Domain event types exist; no subscribed handler                                                                 | **Not currently dispatched** from AuthService. No outbox required for an unconsumed event; introducing security notifications/audit consumers requires a separate reliable delivery design.                                                                                                         |
-| Initial account verification email                                     | `UserRegistered` transactional outbox → `RegistrationVerificationHandler` → Redis token + BullMQ `EmailService` | **Durable enqueue intent (CI PASS, live recovery outstanding)**: user/cart/event commit together; dispatcher retries after Redis/queue failure. Event-derived HMAC token and stable BullMQ job ID support replay. Provider delivery is at-least-once and can still fail; BullMQ retries are finite. |
+| Initial account verification email                                     | `UserRegistered` transactional outbox → `RegistrationVerificationHandler` → PostgreSQL token digest + BullMQ `EmailService` | **Durable enqueue intent (CI PASS, live recovery outstanding)**: user/cart/event commit together; dispatcher retries after PostgreSQL/queue failure. Only a SHA-256 digest is stored in PostgreSQL; the event-derived HMAC token and stable BullMQ job ID support replay. PostgreSQL atomically replaces older token digests and consumes the current unexpired digest while marking the account verified. Provider delivery is at-least-once and can still fail; BullMQ retries are finite. |
 
 ## Failure handling and crash windows
 
@@ -20,16 +20,16 @@
 - PostgreSQL commit succeeds, relay crashes before processing: pending row remains in the outbox and is retried by relay with leases, backoff and dead-letter rules.
 - Handler fails after its side effect but before tracking success: duplicate invocation is possible. Consumers must remain idempotent; dashboard refresh and rating recalculation overwrite computed state.
 - New OAuth account: existing linked identity or repeated callback returns `created: false`; it does **not** add another `UserRegistered` outbox row. Unique provider/subject in DB guards concurrent creates.
-- Initial verification email Redis/BullMQ enqueue fails: `UserRegistered` outbox row stays unpublished or retries until success/dead-letter, while registration can return success after the PostgreSQL commit. The user can use `resendVerificationEmail` if processing is delayed.
+- Initial verification email PostgreSQL/BullMQ enqueue fails: `UserRegistered` outbox row stays unpublished or retries until success/dead-letter, while registration can return success after the PostgreSQL commit. The user can use `resendVerificationEmail` if processing is delayed.
 - Replay uses the same HMAC-SHA256 verification token derived from `(userId, UserRegistered.occurredAt)` and a stable BullMQ job ID. Secrets/tokens are not stored in outbox payload. An existing verified user is skipped.
 - Sending SMTP mail is **not** atomic with BullMQ completion. Repeated emails can still occur after a job timeout/crash or after the BullMQ dedupe retention window. Dead-letter alerting/manual replay must be operationalized; no exactly-once email claim.
-- Manual `resendVerificationEmail` still generates a new random token and enqueues directly; this endpoint remains best-effort and its Redis enqueue failure can surface to the caller. A durable resend design is a separate follow-up.
+- Manual `resendVerificationEmail` generates a random token, persists only its SHA-256 digest in PostgreSQL, then enqueues directly. A queue failure can still surface to the caller; durable resend delivery remains a separate follow-up tracked by #361.
 - `UserEmailVerified` has no subscriber, therefore intentionally not put into outbox. If audit/security consumers are implemented, address durability before subscribing.
 
 ## Newly added recovery verification (14/10/2026)
 
-- `AuthService.verifyEmail()` now persists `isVerified=true` before deleting the Redis verification token. Database failure must not consume the only link (unit regression).
-- `tests/integration/auth.registration-outbox-recovery.test.ts` uses real PostgreSQL outbox records, lease writes, `OutboxRelay` and `PrismaOutboxHandlerTracker`. It tests abandoned leases, a Redis token-store outage and a BullMQ enqueue outage with persisted retry/backoff and deterministic job identity.
+- `AuthService.verifyEmail()` now consumes the current unexpired token digest and marks `isVerified=true` in one conditional PostgreSQL transaction. Replayed, expired, superseded, suspended, deleted, and already-verified accounts cannot obtain a session from an old link.
+- `tests/integration/auth.registration-outbox-recovery.test.ts` uses real PostgreSQL outbox records, lease writes, `OutboxRelay` and `PrismaOutboxHandlerTracker`. It tests abandoned leases, authoritative PostgreSQL token issuance and a BullMQ enqueue outage with persisted retry/backoff and deterministic job identity.
 - The integration tests isolate claim selection to their own outbox IDs to avoid consuming unrelated fixtures. They do **not** simulate a real OS-level process kill or live Redis/BullMQ/SMTP connections. This remains an explicit staging release gate.
 
 ## A1/T6 post-PR #167 crash and dead-letter evidence
@@ -48,8 +48,7 @@ passed its **Unit & Integration Tests** including the new tests:
   can replay the dead letter with `OutboxMaintenanceService`, after which
   the handler can complete and record SUCCESS.
 
-**Scope:** PostgreSQL and the relay/tracker are real, but Redis token storage,
-BullMQ enqueue and SMTP are replaced by controlled test doubles. The kill is
+**Scope:** PostgreSQL and the relay/tracker are real; verification-token authority is PostgreSQL-backed. BullMQ enqueue and SMTP are replaced by controlled test doubles. The kill is
 real; the 30-second lease wait is accelerated by updating its expiry. This is
 not an end-to-end proof of external email delivery.
 

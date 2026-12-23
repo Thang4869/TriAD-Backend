@@ -72,7 +72,7 @@ start_api() {
   local name="$1" database="$2"
   docker run -d --init --name "$name" --network "$network" -p 127.0.0.1:18000:3000 \
     -e NODE_ENV=production -e PORT=3000 -e "DATABASE_URL=$database" -e "REDIS_URL=redis://$redis:6379" \
-    -e API_EDGE_SECRET= -e TRUST_PROXY=0 -e ENABLE_TRACING=false \
+    -e API_EDGE_SECRET=disposable-runtime-recovery-edge-secret-32chars -e TRUST_PROXY=0 -e ENABLE_TRACING=false \
     -e JWT_ACCESS_SECRET=disposable-runtime-recovery-access-at-least-32 \
     -e JWT_REFRESH_SECRET=disposable-runtime-recovery-refresh-at-least-32 \
     -e JWT_PREAUTH_SECRET=disposable-runtime-recovery-preauth-at-least-32 \

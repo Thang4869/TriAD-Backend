@@ -2,6 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   assertFixture,
+  trustedEdgeHeaders,
 } = require("../../scripts/acceptance/recovery-fixture.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -55,5 +56,29 @@ test("starts the production recovery API with a valid disposable edge secret", (
   assert.ok(
     match[1].length >= 32,
     "the disposable API_EDGE_SECRET must satisfy production configuration",
+  );
+});
+
+
+test("sends authenticated trusted-edge headers to protected recovery API routes", () => {
+  const secret = "disposable-runtime-recovery-edge-secret-32chars";
+  assert.deepEqual(trustedEdgeHeaders({ API_EDGE_SECRET: secret }), {
+    "x-triad-edge-key": secret,
+    "x-triad-client-ip": "127.0.0.1",
+  });
+  assert.throws(() => trustedEdgeHeaders({ API_EDGE_SECRET: "" }));
+  assert.throws(() => trustedEdgeHeaders({}));
+});
+
+test("passes the same disposable edge secret to API and HTTP fixture containers", () => {
+  const script = fs.readFileSync(
+    path.resolve(__dirname, "../../scripts/acceptance/recovery-runtime.sh"),
+    "utf8",
+  );
+  assert.match(script, /edge_secret="disposable-runtime-recovery-edge-secret-32chars"/);
+  assert.equal(
+    (script.match(/-e "API_EDGE_SECRET=\$edge_secret"/g) || []).length,
+    2,
+    "API and fixture containers must receive the same disposable edge secret",
   );
 });

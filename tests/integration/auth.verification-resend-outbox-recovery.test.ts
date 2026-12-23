@@ -208,7 +208,7 @@ describe("verification resend outbox recovery (real PostgreSQL)", () => {
     const call = vi.mocked(emailService.sendVerificationEmail).mock.calls[3];
     expect(call[0]).toEqual({ email: user.email, firstName: user.firstName });
     expect(call[2]).toBe(
-      `verification-resend:${user.id}:${(outboxEvent.payload as { requestId: string }).requestId}`,
+      `verification-resend:${user.id}:${event.requestId}`,
     );
     expect(
       await repository.isCurrentEmailVerificationToken(

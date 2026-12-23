@@ -26,7 +26,10 @@ import {
   OAuthAccountDeletedError,
 } from "../../application/errors/oauth-identity.errors";
 import { persistEvents } from "@core/outbox/persist-domain-events";
-import { UserRegisteredEvent } from "@shared/domain/events/user-events";
+import {
+  UserRegisteredEvent,
+  VerificationEmailResendRequestedEvent,
+} from "@shared/domain/events/user-events";
 
 function hashRefreshToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -172,6 +175,51 @@ export class PrismaAuthRepository
 
   async updateUser(id: string, data: Partial<PrismaUser>): Promise<PrismaUser> {
     return prisma.user.update({ where: { id }, data });
+  }
+
+  async persistVerificationEmailResend(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+    event: VerificationEmailResendRequestedEvent,
+  ): Promise<boolean> {
+    return prisma.$transaction(async (tx) => {
+      const result = await tx.user.updateMany({
+        where: {
+          id: userId,
+          isVerified: false,
+          isSuspended: false,
+          deletedAt: null,
+        },
+        data: {
+          emailVerificationTokenHash: tokenHash,
+          emailVerificationTokenExpiresAt: expiresAt,
+        },
+      });
+
+      if (result.count !== 1) return false;
+
+      await this.persistDomainEvents(tx, [event]);
+      return true;
+    });
+  }
+
+  async isCurrentEmailVerificationToken(
+    userId: string,
+    tokenHash: string,
+    checkedAt: Date,
+  ): Promise<boolean> {
+    const count = await prisma.user.count({
+      where: {
+        id: userId,
+        emailVerificationTokenHash: tokenHash,
+        emailVerificationTokenExpiresAt: { gt: checkedAt },
+        isVerified: false,
+        isSuspended: false,
+        deletedAt: null,
+      },
+    });
+    return count === 1;
   }
 
   async issueEmailVerificationToken(

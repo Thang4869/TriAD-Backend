@@ -204,6 +204,7 @@ export class PrismaAuthRepository
     });
   }
 
+  // A relay retry may reactivate an expired token only while its hash is still authoritative.
   async activateEmailVerificationToken(
     userId: string,
     tokenHash: string,

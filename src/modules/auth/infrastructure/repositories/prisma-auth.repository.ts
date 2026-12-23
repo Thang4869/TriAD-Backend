@@ -204,22 +204,22 @@ export class PrismaAuthRepository
     });
   }
 
-  async isCurrentEmailVerificationToken(
+  async activateEmailVerificationToken(
     userId: string,
     tokenHash: string,
-    checkedAt: Date,
+    expiresAt: Date,
   ): Promise<boolean> {
-    const count = await prisma.user.count({
+    const result = await prisma.user.updateMany({
       where: {
         id: userId,
         emailVerificationTokenHash: tokenHash,
-        emailVerificationTokenExpiresAt: { gt: checkedAt },
         isVerified: false,
         isSuspended: false,
         deletedAt: null,
       },
+      data: { emailVerificationTokenExpiresAt: expiresAt },
     });
-    return count === 1;
+    return result.count === 1;
   }
 
   async issueEmailVerificationToken(

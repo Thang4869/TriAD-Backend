@@ -145,7 +145,7 @@ async function trackedStatus(eventId: string) {
 
 describe("verification resend outbox recovery (real PostgreSQL)", () => {
   it("reclaims an abandoned lease after relay restart", async () => {
-    const { user, outboxEvent } = await newResend();
+    const { user, event, outboxEvent } = await newResend();
     const { emailService, relay } = setup(outboxEvent.id);
     await prisma.outboxEvent.update({
       where: { id: outboxEvent.id },
@@ -168,12 +168,12 @@ describe("verification resend outbox recovery (real PostgreSQL)", () => {
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(
       { email: user.email, firstName: user.firstName },
       expect.stringContaining("/verify-email?token="),
-      `verification-resend:${user.id}:${(outboxEvent.payload as { requestId: string }).requestId}`,
+      `verification-resend:${user.id}:${event.requestId}`,
     );
   });
 
   it("retries a queue outage and replays the same resend intent", async () => {
-    const { user, tokenHash, outboxEvent } = await newResend();
+    const { user, event, tokenHash, outboxEvent } = await newResend();
     const { emailService, relay } = setup(outboxEvent.id);
     vi.mocked(emailService.sendVerificationEmail).mockRejectedValue(
       new Error("Email queue outage"),

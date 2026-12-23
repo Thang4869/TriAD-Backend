@@ -4,7 +4,10 @@ import prisma from "@core/database/prisma";
 import { PrismaAuthRepository } from "@modules/auth/infrastructure/repositories/prisma-auth.repository";
 import { RegistrationVerificationHandler } from "@modules/auth/event-handlers/registration-verification.handler";
 import { deserializeOutboxEvent } from "@core/outbox/outbox-event-schema";
-import type { UserRegisteredEvent } from "@shared/domain/events/user-events";
+import {
+  VerificationEmailResendRequestedEvent,
+  type UserRegisteredEvent,
+} from "@shared/domain/events/user-events";
 import type { EmailService } from "@shared/services/email.service";
 
 describe("PrismaAuthRepository (integration)", () => {
@@ -133,6 +136,87 @@ describe("PrismaAuthRepository (integration)", () => {
     ).handle(event);
 
     expect(sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it("commits a resend token and its outbox event atomically", async () => {
+    const user = await repository.createUser({
+      email: `verification-resend-${randomUUID()}@test.com`,
+      password: "hashed",
+      firstName: "Resend",
+      lastName: "User",
+    });
+    const event = new VerificationEmailResendRequestedEvent(user.id);
+    const tokenHash = createHash("sha256")
+      .update("deterministic-resend-token")
+      .digest("hex");
+    const expiresAt = new Date(event.occurredAt.getTime() + 15 * 60 * 1000);
+
+    await expect(
+      repository.persistVerificationEmailResend(
+        user.id,
+        tokenHash,
+        expiresAt,
+        event,
+      ),
+    ).resolves.toBe(true);
+
+    const [persistedUser, events] = await Promise.all([
+      prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
+      prisma.outboxEvent.findMany({
+        where: {
+          eventName: "VerificationEmailResendRequested",
+          aggregateId: user.id,
+        },
+      }),
+    ]);
+    expect(persistedUser).toMatchObject({
+      emailVerificationTokenHash: tokenHash,
+      emailVerificationTokenExpiresAt: expiresAt,
+    });
+    expect(events).toHaveLength(1);
+    expect(events[0].payload).toMatchObject({
+      eventName: "VerificationEmailResendRequested",
+      aggregateId: user.id,
+      occurredAt: event.occurredAt.toISOString(),
+    });
+    expect(JSON.stringify(events[0].payload)).not.toContain(
+      "deterministic-resend-token",
+    );
+  });
+
+  it("rolls back the resend token when outbox persistence fails", async () => {
+    const user = await repository.createUser({
+      email: `verification-resend-rollback-${randomUUID()}@test.com`,
+      password: "hashed",
+      firstName: "Resend",
+      lastName: "Rollback",
+    });
+    const event = new VerificationEmailResendRequestedEvent(user.id);
+    const failingRepository = new PrismaAuthRepository(async () => {
+      throw new Error("Simulated outbox failure");
+    });
+
+    await expect(
+      failingRepository.persistVerificationEmailResend(
+        user.id,
+        createHash("sha256").update("token").digest("hex"),
+        new Date(Date.now() + 15 * 60 * 1000),
+        event,
+      ),
+    ).rejects.toThrow("Simulated outbox failure");
+
+    const persistedUser = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+    });
+    expect(persistedUser.emailVerificationTokenHash).toBeNull();
+    expect(
+      await prisma.outboxEvent.count({
+        where: {
+          eventName: "VerificationEmailResendRequested",
+          aggregateId: user.id,
+        },
+      }),
+    ).toBe(0);
   });
 
   it("issues only the newest token and atomically consumes it once", async () => {

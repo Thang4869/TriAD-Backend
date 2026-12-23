@@ -12,11 +12,11 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 
 ### AUTH-01 — OAuth callbacks bypassed configured 2FA
 
-- **Status:** Implemented in the current local working tree; PR/merge and hosted staging acceptance pending.
+- **Status:** Implemented on `main` through [PR #331](https://github.com/Thang4869/TriAD-Backend/pull/331), with OAuth TOTP hardening in [PR #334](https://github.com/Thang4869/TriAD-Backend/pull/334), [PR #339](https://github.com/Thang4869/TriAD-Backend/pull/339) and [PR #345](https://github.com/Thang4869/TriAD-Backend/pull/345). Hosted Google OAuth + TOTP acceptance remains pending.
 - **File:** `src/modules/auth/strategies/oauth2.strategy.ts`
 - **Change:** Google and Facebook callback strategies check `user.is2FAEnabled`; 2FA-enabled users receive a short-lived pre-auth challenge and no access/refresh tokens before TOTP.
 - **Regression tests:** `tests/unit/modules/auth/oauth2.strategy-registration.test.ts`.
-- **Remaining:** OAuth-specific TOTP challenge UX is now implemented in Backend and Frontend: callback issues a five-minute HttpOnly cookie scoped to `/api/auth/verify-totp`; frontend completes the challenge without reading the pre-auth token. Run CI and hosted staging acceptance before treating the full journey as closed.
+- **Remaining:** The latest implementation uses a five-minute opaque, one-time exchange code stored by SHA-256 digest; TOTP validation remains required before session issuance. Hosted Google OAuth + TOTP acceptance is tracked separately in Frontend Issue #160; source/CI completion is not staging acceptance.
 
 ### AUTH-02 — Email-verification links could bypass 2FA
 
@@ -27,7 +27,7 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 
 ### OAUTH-03 — Facebook email trust and account linking
 
-- **Status:** Secure fallback implemented in the current local working tree; provider disabled by default; PR/merge and staging acceptance pending.
+- **Status:** Secure identity fallback is implemented on `main` through [PR #331](https://github.com/Thang4869/TriAD-Backend/pull/331) and [PR #336](https://github.com/Thang4869/TriAD-Backend/pull/336). Facebook remains disabled by default; provider configuration and hosted acceptance are still pending.
 - **Files:** `src/config/index.ts`, `src/modules/auth/auth.routes.ts`, `src/modules/auth/strategies/oauth2.strategy.ts`, `src/modules/auth/auth.service.ts`, `src/modules/auth/infrastructure/repositories/prisma-auth.repository.ts`.
 - **Policy:** `FACEBOOK_OAUTH_ENABLED` defaults to `false`; credentials alone cannot enable the provider. Facebook email is always treated as unverified because the current profile contract does not provide trusted verification evidence.
 - **Existing email:** An unverified Facebook email cannot link to an existing account. No automatic account linking by matching email is permitted.

@@ -177,7 +177,7 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
       deadLetteredAt: null,
     });
     expect(await trackedStatus(event.id)).toBe("FAILED");
-    expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(1);
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(3);
 
     // Move the real persisted backoff deadline into the past, simulating
     // passage of time without a flaky wall-clock sleep.

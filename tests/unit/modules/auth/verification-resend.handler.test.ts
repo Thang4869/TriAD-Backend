@@ -54,7 +54,7 @@ describe("VerificationResendHandler", () => {
     const expectedToken = crypto
       .createHmac("sha256", config.JWT_PREAUTH_SECRET)
       .update(
-        `verification-resend:v1:${user.id}:${event.occurredAt.toISOString()}`,
+        `verification-resend:v1:${user.id}:${event.requestId}`,
       )
       .digest("hex");
     expect(token).toBe(expectedToken);
@@ -64,7 +64,7 @@ describe("VerificationResendHandler", () => {
     expect(sendVerificationEmail).toHaveBeenCalledWith(
       { email: user.email, firstName: user.firstName },
       firstUrl,
-      `verification-resend:${user.id}:${event.occurredAt.getTime()}`,
+      `verification-resend:${user.id}:${event.requestId}`,
     );
   });
 
@@ -73,7 +73,9 @@ describe("VerificationResendHandler", () => {
       createHandler();
     vi.mocked(isCurrentEmailVerificationToken).mockResolvedValueOnce(false);
     const expiredEvent = new VerificationEmailResendRequestedEvent(user.id);
-    expiredEvent.occurredAt = new Date(Date.now() - 16 * 60 * 1000);
+    Object.defineProperty(expiredEvent, "occurredAt", {
+      value: new Date(Date.now() - 16 * 60 * 1000),
+    });
 
     await handler.handle(expiredEvent);
     vi.mocked(findUserById).mockResolvedValueOnce(null);

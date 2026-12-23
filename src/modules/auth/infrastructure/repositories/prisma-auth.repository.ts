@@ -188,6 +188,7 @@ export class PrismaAuthRepository
     };
 
     if (mode === "INITIAL") {
+      // Outbox replays may reuse their deterministic token, never replace a resend.
       where.OR = [
         { emailVerificationTokenHash: null },
         { emailVerificationTokenHash: tokenHash },

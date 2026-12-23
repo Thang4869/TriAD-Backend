@@ -175,6 +175,10 @@ describe("verification resend outbox recovery (real PostgreSQL)", () => {
   it("retries a queue outage and replays the same resend intent", async () => {
     const { user, event, tokenHash, outboxEvent } = await newResend();
     const { emailService, relay } = setup(outboxEvent.id);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { emailVerificationTokenExpiresAt: new Date(Date.now() - 60_000) },
+    });
     vi.mocked(emailService.sendVerificationEmail).mockRejectedValue(
       new Error("Email queue outage"),
     );
@@ -211,10 +215,10 @@ describe("verification resend outbox recovery (real PostgreSQL)", () => {
       `verification-resend:${user.id}:${event.requestId}`,
     );
     expect(
-      await repository.isCurrentEmailVerificationToken(
+      await repository.activateEmailVerificationToken(
         user.id,
         tokenHash,
-        new Date(),
+        new Date(Date.now() + 15 * 60 * 1000),
       ),
     ).toBe(true);
   });

@@ -71,7 +71,7 @@ do not label this test complete using mocks alone.
 
 1. `npm run typecheck`, `npm run lint`, `npm run architecture:check`.
 2. `npm run test:unit -- tests/unit/modules/auth/auth.service.test.ts tests/unit/modules/auth/registration-verification.handler.test.ts tests/unit/modules/auth/verification-resend.handler.test.ts tests/unit/core/di/domain-event-wiring.test.ts tests/unit/jobs/email.job.test.ts`.
-3. `npm run test:integration -- tests/integration/auth.repository.test.ts tests/integration/reviews.repository.test.ts` (Postgres/Redis/Testcontainers available).
+3. `npm run test:integration -- tests/integration/auth.repository.test.ts tests/integration/auth.verification-resend-outbox-recovery.test.ts tests/integration/reviews.repository.test.ts` (Postgres/Redis/Testcontainers available).
 4. Verify rollback injection for password and OAuth registrations, single event on repeated OAuth callback, existing Reviews transactional tests.
 5. Integration: `tests/integration/auth.repository.test.ts` replays committed `UserRegistered` event after simulated queue error with a stable token/job ID. CI PASS still required.
 6. Run an actual outbox relay restart/kill-process and SMTP/Redis outage scenario before claiming crash recovery or an email delivery SLO.

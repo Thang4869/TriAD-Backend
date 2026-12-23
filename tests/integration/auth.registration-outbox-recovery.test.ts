@@ -10,7 +10,6 @@ import { PrismaOutboxMaintenanceStore } from "@core/outbox/prisma-outbox-mainten
 import { RegistrationVerificationHandler } from "@modules/auth/event-handlers/registration-verification.handler";
 import { PrismaAuthRepository } from "@modules/auth/infrastructure/repositories/prisma-auth.repository";
 import type { ClaimedOutboxEvent } from "@core/outbox/outbox-relay-store.port";
-import type { TokenStorePort } from "@modules/auth/application/ports/token-store.port";
 import type { EmailService } from "@shared/services/email.service";
 
 /**
@@ -36,7 +35,11 @@ class RegistrationOnlyStore extends PrismaOutboxRelayStore {
         publishedAt: null,
         deadLetteredAt: null,
         attempts: { lt: maxAttempts },
-        OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }],
+        OR: [
+          { lockOwner: "test-isolation" },
+          { leaseUntil: null },
+          { leaseUntil: { lt: now } },
+        ],
       },
       data: {
         lockOwner: owner,
@@ -75,19 +78,24 @@ async function newRegistration() {
   const event = await prisma.outboxEvent.findFirstOrThrow({
     where: { aggregateId: user.id, eventName: "UserRegistered" },
   });
+  // Keep other integration-test relays from claiming this fixture.
+  await prisma.outboxEvent.update({
+    where: { id: event.id },
+    data: {
+      lockOwner: "test-isolation",
+      lockedAt: new Date(),
+      leaseUntil: new Date(Date.now() + 60 * 60 * 1000),
+    },
+  });
   return { user, event };
 }
 
 function setup(eventId: string) {
-  const tokenStore = {
-    set: vi.fn().mockResolvedValue(undefined),
-  } as unknown as TokenStorePort;
   const emailService = {
     sendVerificationEmail: vi.fn().mockResolvedValue(undefined),
   } as unknown as EmailService;
   const handler = new RegistrationVerificationHandler(
     repository,
-    tokenStore,
     emailService,
   );
   const bus = new EventBus();
@@ -100,7 +108,7 @@ function setup(eventId: string) {
       leaseDurationSeconds: 30,
       heartbeatIntervalMs: 1000,
     });
-  return { tokenStore, emailService, relay };
+  return { emailService, relay };
 }
 
 async function rowState(id: string) {
@@ -122,7 +130,7 @@ async function trackedStatus(id: string) {
 describe("registration outbox recovery (real PostgreSQL)", () => {
   it("reclaims a crashed relay lease without losing the verification intent", async () => {
     const { user, event } = await newRegistration();
-    const { tokenStore, emailService, relay } = setup(event.id);
+    const { emailService, relay } = setup(event.id);
 
     // A process died after claiming, before running the handler.
     await prisma.outboxEvent.update({
@@ -142,7 +150,6 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
       deadLetteredAt: null,
     });
     expect(await trackedStatus(event.id)).toBe("SUCCESS");
-    expect(tokenStore.set).toHaveBeenCalledTimes(1);
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(
       { email: user.email, firstName: user.firstName },
       expect.stringContaining("/verify-email?token="),
@@ -154,10 +161,13 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
     expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(1);
   });
 
-  it("records an outage, then replays the same intent once Redis recovers", async () => {
+  it("records an email queue outage, then replays the same intent", async () => {
     const { user, event } = await newRegistration();
-    const { tokenStore, emailService, relay } = setup(event.id);
-    vi.mocked(tokenStore.set).mockRejectedValue(new Error("Redis outage"));
+    const { emailService, relay } = setup(event.id);
+    // The relay retries each handler twice before persisting the failure.
+    vi.mocked(emailService.sendVerificationEmail).mockRejectedValue(
+      new Error("Email queue outage"),
+    );
 
     await relay("first-process").pollOnce();
 
@@ -167,7 +177,7 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
       deadLetteredAt: null,
     });
     expect(await trackedStatus(event.id)).toBe("FAILED");
-    expect(emailService.sendVerificationEmail).not.toHaveBeenCalled();
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(1);
 
     // Move the real persisted backoff deadline into the past, simulating
     // passage of time without a flaky wall-clock sleep.
@@ -175,7 +185,7 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
       where: { id: event.id },
       data: { leaseUntil: new Date(Date.now() - 1000) },
     });
-    vi.mocked(tokenStore.set).mockResolvedValue(undefined);
+    vi.mocked(emailService.sendVerificationEmail).mockResolvedValue(undefined);
 
     await relay("restart-process").pollOnce();
 
@@ -185,7 +195,7 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
       deadLetteredAt: null,
     });
     expect(await trackedStatus(event.id)).toBe("SUCCESS");
-    expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(1);
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(2);
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(
       { email: user.email, firstName: user.firstName },
       expect.stringContaining("/verify-email?token="),
@@ -195,7 +205,7 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
 
   it("reuses the verification token and job identity after a BullMQ outage", async () => {
     const { user, event } = await newRegistration();
-    const { tokenStore, emailService, relay } = setup(event.id);
+    const { emailService, relay } = setup(event.id);
     vi.mocked(emailService.sendVerificationEmail).mockRejectedValue(
       new Error("BullMQ outage"),
     );
@@ -221,10 +231,6 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
       publishedAt: expect.any(Date),
     });
     expect(await trackedStatus(event.id)).toBe("SUCCESS");
-    expect(tokenStore.set).toHaveBeenCalled();
-    const calls = vi.mocked(tokenStore.set).mock.calls;
-    expect(new Set(calls.map((args) => args[0])).size).toBe(1);
-
     const jobs = vi.mocked(emailService.sendVerificationEmail).mock.calls;
     expect(jobs.length).toBeGreaterThanOrEqual(2);
     expect(new Set(jobs.map((args) => args[2]))).toEqual(

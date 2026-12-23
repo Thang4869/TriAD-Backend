@@ -10,7 +10,6 @@ import { PrismaOutboxHandlerTracker } from "@core/outbox/outbox-handler-tracker"
 import { OutboxRelay } from "@core/outbox/outbox-relay";
 import { EventBus } from "@shared/domain/event-bus/event-bus";
 import { RegistrationVerificationHandler } from "@modules/auth/event-handlers/registration-verification.handler";
-import type { TokenStorePort } from "@modules/auth/application/ports/token-store.port";
 import type { EmailService } from "@shared/services/email.service";
 import type { ClaimedOutboxEvent } from "@core/outbox/outbox-relay-store.port";
 
@@ -150,15 +149,11 @@ describe("A1/T6 real process crash (PostgreSQL)", () => {
         WHERE "outboxEventId" = ${row.id}
           AND "handlerName" = 'RegistrationVerificationHandler'
       `;
-      const tokenStore = {
-        set: vi.fn().mockResolvedValue(undefined),
-      } as unknown as TokenStorePort;
       const emailService = {
         sendVerificationEmail: vi.fn().mockResolvedValue(undefined),
       } as unknown as EmailService;
       const handler = new RegistrationVerificationHandler(
         repository,
-        tokenStore,
         emailService,
       );
       const bus = new EventBus();

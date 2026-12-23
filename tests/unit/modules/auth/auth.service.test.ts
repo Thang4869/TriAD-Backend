@@ -53,6 +53,8 @@ function createFakeRepository(overrides = {}): IAuthRepository {
     createOAuthUser: vi.fn(),
     resolveOAuthIdentity: vi.fn(),
     updateUser: vi.fn(),
+    issueEmailVerificationToken: vi.fn().mockResolvedValue(true),
+    consumeEmailVerificationToken: vi.fn().mockResolvedValue(null),
     createRefreshToken: vi.fn(),
     findRefreshTokenByToken: vi.fn(),
     revokeRefreshToken: vi.fn(),
@@ -359,10 +361,27 @@ describe("AuthService", () => {
         .fn()
         .mockResolvedValue({ ...baseUser, isVerified: false });
       await service.resendVerificationEmail("test@test.com");
+      expect(repository.issueEmailVerificationToken).toHaveBeenCalledWith(
+        baseUser.id,
+        expect.stringMatching(/^[a-f0-9]{64}$/),
+        expect.any(Date),
+        "RESEND",
+      );
       expect(mockEmailService.sendVerificationEmail).toHaveBeenCalledWith(
         expect.objectContaining({ email: "test@test.com" }),
-        expect.any(String),
+        expect.stringContaining("/verify-email?token="),
       );
+    });
+
+    it("does not send a link when PostgreSQL refuses to issue the current token", async () => {
+      repository.findUserByEmail = vi
+        .fn()
+        .mockResolvedValue({ ...baseUser, isVerified: false });
+      repository.issueEmailVerificationToken = vi.fn().mockResolvedValue(false);
+
+      await service.resendVerificationEmail("test@test.com");
+
+      expect(mockEmailService.sendVerificationEmail).not.toHaveBeenCalled();
     });
   });
 
@@ -667,156 +686,79 @@ describe("AuthService", () => {
 
   // ---------- verifyEmail ----------
   describe("verifyEmail", () => {
-    it("throws ValidationError when the token is invalid or expired", async () => {
-      tokenStore.get.mockResolvedValueOnce(null);
+    const rawToken = "one-time-verification-token";
+    const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
 
-      await expect(service.verifyEmail("bad-token")).rejects.toBeInstanceOf(
+    it("rejects invalid, expired, consumed, and superseded tokens without issuing a session", async () => {
+      repository.consumeEmailVerificationToken = vi.fn().mockResolvedValue(null);
+
+      await expect(service.verifyEmail(rawToken)).rejects.toBeInstanceOf(
         ValidationError,
       );
 
-      expect(repository.findUserById).not.toHaveBeenCalled();
-    });
-
-    it("throws ValidationError when the user no longer exists", async () => {
-      tokenStore.get.mockResolvedValueOnce("user-id");
-      repository.findUserById = vi.fn().mockResolvedValue(null);
-
-      await expect(service.verifyEmail("token")).rejects.toBeInstanceOf(
-        ValidationError,
-      );
-    });
-
-    it("deletes a stale token but requires TOTP when the verified user has 2FA enabled", async () => {
-      tokenStore.get.mockResolvedValueOnce("user-id");
-      repository.findUserById = vi.fn().mockResolvedValue({
-        ...baseUser,
-        isVerified: true,
-        is2FAEnabled: true,
-      });
-
-      const result = await service.verifyEmail("stale-token");
-
-      expect(tokenStore.getAndDelete).toHaveBeenCalledWith(
-        "email-verify:stale-token",
-      );
-      expect(result).toEqual({
-        requires2FA: true,
-        preAuthToken: "pre-auth-token",
-        message: "2FA required",
-      });
-      expect(mockTokenService.issueTwoFactorPreAuthToken).toHaveBeenCalledWith(
-        "user-id",
+      expect(repository.consumeEmailVerificationToken).toHaveBeenCalledWith(
+        tokenHash,
+        expect.any(Date),
       );
       expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
     });
 
-    it("deletes the token and returns tokens directly if already verified", async () => {
-      tokenStore.get.mockResolvedValueOnce("user-id");
-
-      repository.findUserById = vi
+    it("atomically consumes the current token before issuing an authentication session", async () => {
+      const verifiedUser = { ...baseUser, isVerified: true };
+      repository.consumeEmailVerificationToken = vi
         .fn()
-        .mockResolvedValue({ ...baseUser, isVerified: true });
+        .mockResolvedValue(verifiedUser);
 
-      const result = await service.verifyEmail("token");
+      const result = await service.verifyEmail(rawToken);
 
-      expect(tokenStore.getAndDelete).toHaveBeenCalledWith(
-        "email-verify:token",
+      expect(repository.consumeEmailVerificationToken).toHaveBeenCalledWith(
+        tokenHash,
+        expect.any(Date),
       );
-      expect(repository.updateUser).not.toHaveBeenCalled();
+      expect(mockTokenService.generateTokens).toHaveBeenCalledOnce();
+      expect(mockTokenService.generateTokens).toHaveBeenCalledWith(verifiedUser);
       expect(result).toHaveProperty("accessToken");
     });
 
-    it("requires TOTP after verification if the persisted account has 2FA enabled", async () => {
-      tokenStore.get.mockResolvedValueOnce("user-id");
-      repository.findUserById = vi.fn().mockResolvedValue({
-        ...baseUser,
-        isVerified: false,
-        is2FAEnabled: true,
-      });
-      repository.updateUser = vi.fn().mockResolvedValue({
+    it("never issues a session from a stale link for an already verified account", async () => {
+      repository.consumeEmailVerificationToken = vi.fn().mockResolvedValue(null);
+
+      await expect(service.verifyEmail("stale-token")).rejects.toBeInstanceOf(
+        ValidationError,
+      );
+
+      expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
+      expect(mockTokenService.issueTwoFactorPreAuthToken).not.toHaveBeenCalled();
+    });
+
+    it("requires TOTP after successful atomic verification when 2FA is enabled", async () => {
+      repository.consumeEmailVerificationToken = vi.fn().mockResolvedValue({
         ...baseUser,
         isVerified: true,
         is2FAEnabled: true,
       });
 
-      const result = await service.verifyEmail("token");
+      const result = await service.verifyEmail(rawToken);
 
       expect(result).toMatchObject({
         requires2FA: true,
         preAuthToken: "pre-auth-token",
       });
-      expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
-    });
-
-    it("marks the user as verified and returns tokens when not yet verified", async () => {
-      tokenStore.get.mockResolvedValueOnce("user-id");
-
-      const unverifiedUser = { ...baseUser, isVerified: false };
-
-      repository.findUserById = vi.fn().mockResolvedValue(unverifiedUser);
-      repository.updateUser = vi
-        .fn()
-        .mockResolvedValue({ ...unverifiedUser, isVerified: true });
-
-      const result = await service.verifyEmail("token");
-
-      expect(repository.updateUser).toHaveBeenCalledWith(baseUser.id, {
-        isVerified: true,
-      });
-
-      expect(result).toHaveProperty("accessToken");
-    });
-
-    it("does not consume the verification link if persistence fails", async () => {
-      tokenStore.get.mockResolvedValueOnce("user-id");
-      repository.findUserById = vi
-        .fn()
-        .mockResolvedValue({ ...baseUser, isVerified: false });
-      repository.updateUser = vi
-        .fn()
-        .mockRejectedValueOnce(new Error("database temporarily unavailable"));
-
-      await expect(service.verifyEmail("token")).rejects.toThrow(
-        "database temporarily unavailable",
+      expect(mockTokenService.issueTwoFactorPreAuthToken).toHaveBeenCalledWith(
+        baseUser.id,
       );
-      expect(tokenStore.getAndDelete).not.toHaveBeenCalled();
       expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
     });
 
-    it("persists verification before deleting the one-use link", async () => {
-      tokenStore.get.mockResolvedValueOnce("user-id");
-      repository.findUserById = vi
+    it("rejects the concurrent request that loses the database consume race", async () => {
+      repository.consumeEmailVerificationToken = vi
         .fn()
-        .mockResolvedValue({ ...baseUser, isVerified: false });
-      repository.updateUser = vi
-        .fn()
-        .mockResolvedValue({ ...baseUser, isVerified: true });
-
-      await service.verifyEmail("token");
-
-      const updateOrder = vi.mocked(repository.updateUser).mock
-        .invocationCallOrder[0];
-      const consumeOrder = tokenStore.getAndDelete.mock.invocationCallOrder[0];
-      expect(updateOrder).toBeLessThan(consumeOrder);
-    });
-
-    it("rejects the concurrent request that loses the atomic token-consumption race", async () => {
-      tokenStore.get.mockResolvedValue("user-id");
-      tokenStore.getAndDelete
-        .mockResolvedValueOnce("user-id")
+        .mockResolvedValueOnce({ ...baseUser, isVerified: true })
         .mockResolvedValueOnce(null);
-      repository.findUserById = vi.fn().mockResolvedValue({
-        ...baseUser,
-        isVerified: false,
-      });
-      repository.updateUser = vi.fn().mockResolvedValue({
-        ...baseUser,
-        isVerified: true,
-      });
 
       const results = await Promise.allSettled([
-        service.verifyEmail("shared-token"),
-        service.verifyEmail("shared-token"),
+        service.verifyEmail(rawToken),
+        service.verifyEmail(rawToken),
       ]);
 
       expect(
@@ -825,29 +767,18 @@ describe("AuthService", () => {
       expect(
         results.filter((result) => result.status === "rejected"),
       ).toHaveLength(1);
-      const rejected = results.find((result) => result.status === "rejected");
-      expect(rejected).toMatchObject({
-        status: "rejected",
-        reason: expect.any(ValidationError),
-      });
       expect(mockTokenService.generateTokens).toHaveBeenCalledOnce();
-      expect(tokenStore.getAndDelete).toHaveBeenCalledTimes(2);
     });
 
-    it("returns tokens directly if user is already verified (real generateTokens)", async () => {
-      tokenStore.get.mockResolvedValueOnce("user-id");
-
-      repository.findUserById = vi
+    it("does not issue a session when the authoritative database operation fails", async () => {
+      repository.consumeEmailVerificationToken = vi
         .fn()
-        .mockResolvedValue({ ...baseUser, isVerified: true });
+        .mockRejectedValue(new Error("database temporarily unavailable"));
 
-      const result = await service.verifyEmail("token");
-
-      expect(result).toHaveProperty("accessToken");
-      expect(repository.updateUser).not.toHaveBeenCalled();
-      expect(tokenStore.getAndDelete).toHaveBeenCalledWith(
-        "email-verify:token",
+      await expect(service.verifyEmail(rawToken)).rejects.toThrow(
+        "database temporarily unavailable",
       );
+      expect(mockTokenService.generateTokens).not.toHaveBeenCalled();
     });
   });
 

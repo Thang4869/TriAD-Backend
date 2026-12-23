@@ -54,6 +54,8 @@ function createFakeRepository(overrides = {}): IAuthRepository {
     resolveOAuthIdentity: vi.fn(),
     updateUser: vi.fn(),
     issueEmailVerificationToken: vi.fn().mockResolvedValue(true),
+    persistVerificationEmailResend: vi.fn().mockResolvedValue(true),
+    isCurrentEmailVerificationToken: vi.fn().mockResolvedValue(true),
     consumeEmailVerificationToken: vi.fn().mockResolvedValue(null),
     createRefreshToken: vi.fn(),
     findRefreshTokenByToken: vi.fn(),
@@ -356,32 +358,38 @@ describe("AuthService", () => {
       expect(mockEmailService.sendVerificationEmail).not.toHaveBeenCalled();
     });
 
-    it("sends email if user exists and not verified", async () => {
+    it("persists a resend request without enqueueing email in the request path", async () => {
       repository.findUserByEmail = vi
         .fn()
         .mockResolvedValue({ ...baseUser, isVerified: false });
+
       await service.resendVerificationEmail("test@test.com");
-      expect(repository.issueEmailVerificationToken).toHaveBeenCalledWith(
+
+      expect(repository.persistVerificationEmailResend).toHaveBeenCalledWith(
         baseUser.id,
         expect.stringMatching(/^[a-f0-9]{64}$/),
         expect.any(Date),
-        "RESEND",
+        expect.objectContaining({
+          eventName: "VerificationEmailResendRequested",
+          aggregateId: baseUser.id,
+          occurredAt: expect.any(Date),
+        }),
       );
-      expect(mockEmailService.sendVerificationEmail).toHaveBeenCalledWith(
-        expect.objectContaining({ email: "test@test.com" }),
-        expect.stringContaining("/verify-email?token="),
-      );
+      expect(mockEmailService.sendVerificationEmail).not.toHaveBeenCalled();
     });
 
-    it("does not send a link when PostgreSQL refuses to issue the current token", async () => {
+    it("does not persist a resend for verified, suspended or deleted users", async () => {
       repository.findUserByEmail = vi
         .fn()
-        .mockResolvedValue({ ...baseUser, isVerified: false });
-      repository.issueEmailVerificationToken = vi.fn().mockResolvedValue(false);
+        .mockResolvedValueOnce({ ...baseUser, isVerified: true })
+        .mockResolvedValueOnce({ ...baseUser, isSuspended: true })
+        .mockResolvedValueOnce({ ...baseUser, deletedAt: new Date() });
 
       await service.resendVerificationEmail("test@test.com");
+      await service.resendVerificationEmail("test@test.com");
+      await service.resendVerificationEmail("test@test.com");
 
-      expect(mockEmailService.sendVerificationEmail).not.toHaveBeenCalled();
+      expect(repository.persistVerificationEmailResend).not.toHaveBeenCalled();
     });
   });
 

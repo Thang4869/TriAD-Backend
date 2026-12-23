@@ -102,7 +102,7 @@ export class AuthService {
       const token = crypto
         .createHmac("sha256", config.JWT_PREAUTH_SECRET)
         .update(
-          `verification-resend:v1:${event.aggregateId}:${event.occurredAt.toISOString()}`,
+          `verification-resend:v1:${event.aggregateId}:${event.requestId}`,
         )
         .digest("hex");
       const tokenHash = crypto

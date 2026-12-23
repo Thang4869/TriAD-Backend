@@ -57,9 +57,8 @@ test("starts the production recovery API with a valid disposable edge secret", (
     match[1].length >= 32,
     "the disposable API_EDGE_SECRET must satisfy production configuration",
   );
-  assert.match(
-    script,
-    /-e "API_EDGE_SECRET=\\$edge_secret"/,
+  assert.ok(
+    script.includes('-e "API_EDGE_SECRET=$edge_secret"'),
     "the production API container must receive the configured edge secret",
   );
 });

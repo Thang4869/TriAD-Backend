@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { BaseDomainEvent } from "./domain-event";
 
 export class UserRegisteredEvent extends BaseDomainEvent {
@@ -13,9 +14,12 @@ export class UserRegisteredEvent extends BaseDomainEvent {
 
 export class VerificationEmailResendRequestedEvent extends BaseDomainEvent {
   static readonly eventName = "VerificationEmailResendRequested";
+  public readonly requestId = randomUUID();
 
   constructor(public readonly userId: string) {
-    super(userId, VerificationEmailResendRequestedEvent.eventName);
+    super(userId, VerificationEmailResendRequestedEvent.eventName, {
+      requestId: this.requestId,
+    });
   }
 }
 

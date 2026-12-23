@@ -36,6 +36,7 @@ import type { DashboardController } from "@modules/admin/dashboard/dashboard.con
 import type { NotificationsController } from "@modules/notifications/notifications.controller";
 import type { OrderPlacedHandler } from "@modules/checkout/event-handlers/order-placed.handler";
 import type { RegistrationVerificationHandler } from "@modules/auth/event-handlers/registration-verification.handler";
+import type { VerificationResendHandler } from "@modules/auth/event-handlers/verification-resend.handler";
 import type { OrderStatusChangedHandler } from "@modules/orders/event-handlers/order-status-changed.handler";
 import type { PricingService } from "@/modules/checkout/services/pricing.service";
 import type { AuthSessionUserPort } from "@modules/auth/application/ports/auth-session-user.port";
@@ -147,6 +148,9 @@ export const TOKENS = {
   OrderPlacedHandler: createToken<OrderPlacedHandler>("OrderPlacedHandler"),
   RegistrationVerificationHandler: createToken<RegistrationVerificationHandler>(
     "RegistrationVerificationHandler",
+  ),
+  VerificationResendHandler: createToken<VerificationResendHandler>(
+    "VerificationResendHandler",
   ),
   OrderStatusChangedHandler: createToken<OrderStatusChangedHandler>(
     "OrderStatusChangedHandler",

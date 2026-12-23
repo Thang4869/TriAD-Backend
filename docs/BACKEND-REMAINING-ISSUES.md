@@ -81,9 +81,9 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 
 ### SECURITY-08 — Dependency audit
 
-- **Status:** Not certified clean; current findings require review.
-- **Historical evidence:** The 2026-11-30 audit could not reach npm advisory service (ECONNRESET), so vulnerability status was unknown at that time. A later production audit workflow reported one critical finding; inspect the exact current report/run and dependency path before deciding remediation.
-- **Next:** Re-run production and full dependency audits from a network that can reach the registry; save JSON/SARIF or workflow artifacts, identify direct/transitive dependency and fixed version, update lockfile, then rerun audit and CI. Do not call an unavailable audit “PASS”.
+- **Status:** No current all-severity inventory is certified by this register.
+- **Historical evidence:** The 2026-11-30 audit could not reach npm advisory service (ECONNRESET), and a later historical production report contained one critical finding. The dependency-audit gate passed in PR #368, but that gate result is not a reviewed all-severity inventory for every package.
+- **Next:** Re-run production and full dependency audits on an exact current-main checkout; retain both JSON reports and review every severity before claiming a clean inventory.
 
 ### OPS-09 — Backup continuity and recovery objectives
 

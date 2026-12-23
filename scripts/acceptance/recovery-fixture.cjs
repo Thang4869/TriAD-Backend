@@ -16,6 +16,16 @@ const PASSWORD = "Disposable-Recovery-143!";
 const EMAIL = "recovery-api@example.invalid";
 const JOB = "recovery-persisted-job";
 
+function trustedEdgeHeaders(environment = process.env) {
+  const secret = environment.API_EDGE_SECRET;
+  assert.equal(typeof secret, "string");
+  assert.ok(secret.length >= 32, "A disposable trusted-edge secret is required");
+  return {
+    "x-triad-edge-key": secret,
+    "x-triad-client-ip": "127.0.0.1",
+  };
+}
+
 function assertFixture(mode, environment = process.env) {
   assert.equal(environment.RECOVERY_RUNTIME_ENABLED, "true");
   assert.match(
@@ -231,6 +241,7 @@ async function main(mode) {
       const response = await fetch(base + "/api/auth/login", {
         method: "POST",
         headers: {
+          ...trustedEdgeHeaders(),
           "content-type": "application/json",
           Origin: "http://127.0.0.1:18000",
         },
@@ -250,13 +261,17 @@ async function main(mode) {
       assert.ok(cookie);
       const token = cookie.slice("accessToken=".length).split(";", 1)[0];
       const orders = await fetch(base + "/api/orders?page=1&limit=10", {
-        headers: { authorization: "Bearer " + token },
+        headers: {
+          ...trustedEdgeHeaders(),
+          authorization: "Bearer " + token,
+        },
         signal: AbortSignal.timeout(5000),
       });
       console.error(JSON.stringify({ phase: "orders", status: orders.status }));
       assert.equal(orders.status, 200);
       assert.equal((await orders.json()).data.orders[0].orderId, IDS.order);
       const products = await fetch(base + "/api/products", {
+        headers: trustedEdgeHeaders(),
         signal: AbortSignal.timeout(5000),
       });
       console.error(
@@ -327,4 +342,4 @@ if (require.main === module)
       );
       process.exitCode = 1;
     });
-module.exports = { assertFixture };
+module.exports = { assertFixture, trustedEdgeHeaders };

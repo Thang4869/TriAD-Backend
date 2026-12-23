@@ -124,7 +124,7 @@ describe("Domain event wiring", () => {
       new Set(
         subscriptions.map((entry) => `${entry.eventName}:${entry.handlerName}`),
       ).size,
-    ).toBe(15);
+    ).toBe(16);
   });
 
   it("does not register subscriptions twice on the same EventBus", () => {

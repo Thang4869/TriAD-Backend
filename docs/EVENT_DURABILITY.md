@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-10-15  
 **Scope:** Auth and Reviews; production event relay + downstream projections.  
-**Status:** Initial registration verification and manual resend intents use the transactional Outbox. Resend implementation is under review in #361; CI and staging evidence are pending. A1/T6 recovery integration tests, including real SIGKILL relay recovery and dead-letter replay, have CI evidence through merged PR #169. Staging Redis/BullMQ/SMTP delivery evidence remains outstanding; no exactly-once delivery claim.
+**Status:** Initial registration verification is durable through merged PR #164. Manual resend durability is implemented in PR #368; CI and staging evidence are pending. A1/T6 recovery integration tests, including real SIGKILL relay recovery and dead-letter replay, have CI evidence through merged PR #169. Staging Redis/BullMQ/SMTP delivery evidence remains outstanding; no exactly-once delivery claim.
 
 ## Classification matrix
 

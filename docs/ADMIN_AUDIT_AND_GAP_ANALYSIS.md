@@ -41,7 +41,7 @@ Admin user lifecycle mutations are now implemented in the backend through [PR #3
 Metadata is allowlisted to changed field names, status values, queue/job
 markers, bounded reason text, and error class. Passwords, hashes, tokens,
 cookies, authorization headers, request/response bodies, image buffers, and
-unapproved fields are not persisted.
+unapproved fields are not persisted. The table above describes the original #147 audit scope; later Admin user-lifecycle actions and their audit events were added separately by [PR #337](https://github.com/Thang4869/TriAD-Backend/pull/337).
 
 ## 2. API
 

@@ -11,6 +11,14 @@ export class UserRegisteredEvent extends BaseDomainEvent {
   }
 }
 
+export class VerificationEmailResendRequestedEvent extends BaseDomainEvent {
+  static readonly eventName = "VerificationEmailResendRequested";
+
+  constructor(public readonly userId: string) {
+    super(userId, VerificationEmailResendRequestedEvent.eventName);
+  }
+}
+
 export class UserEmailVerifiedEvent extends BaseDomainEvent {
   static readonly eventName = "UserEmailVerified";
 

@@ -11,8 +11,8 @@ Trạng thái: **[ ]** chưa hoàn thành · **[~]** đang làm/thiếu nghiệm
 
 ### P1 — Domain model và authentication
 
-- [~] **Google OAuth + TOTP frontend flow.** Đã bổ sung nút khởi tạo OAuth, callback recovery, pre-auth challenge qua cookie HttpOnly giới hạn vào `/api/auth/verify-totp` và giao diện TOTP dùng chung. Còn cần chạy CI và acceptance trên staging với tài khoản Google đã bật 2FA.
-- [~] **Facebook OAuth identity trust.** Provider bị tắt mặc định bằng `FACEBOOK_OAUTH_ENABLED=false`. Khi được bật có chủ đích, email Facebook chưa xác minh không được auto-link; tài khoản mới phải xác minh email độc lập trước khi đăng nhập. Còn cần acceptance trên staging trước khi bật provider.
+- [~] **Google OAuth + TOTP frontend flow.** Backend handoff và TOTP challenge đã được triển khai qua PR #331, #334, #339 và #345; luồng mới dùng one-time exchange code opaque, lưu digest SHA-256 và vẫn yêu cầu TOTP trước khi cấp session. Còn cần hosted staging acceptance với tài khoản thử nghiệm đã bật 2FA.
+- [~] **Facebook OAuth identity trust.** PR #331 và #336 đã ngăn implicit account linking và giữ provider tắt mặc định bằng `FACEBOOK_OAUTH_ENABLED=false`. Email chưa được tin cậy không được tự động liên kết; vẫn cần cấu hình provider và hosted acceptance trước khi bật.
 
 ### P2 — Reliability, quality và evidence
 

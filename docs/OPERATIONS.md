@@ -1,6 +1,6 @@
 # Operations Runbook
 
-## Current staging and recovery status — 2026-11-24
+## Current staging and recovery status — environment evidence last recorded 2026-11-24; repository status reviewed 2026-12-24
 
 The staging database cutover to Neon is complete. The active staging application
 database is the dedicated Neon branch `triad-render-restore-20261120`, served by
@@ -12,7 +12,7 @@ with health/readiness, catalog, CSRF, cart and synthetic COD checkout smoke
 checks passing.
 
 The selected free-demo recovery scope in Issue [#143](https://github.com/Thang4869/TriAD-Backend/issues/143)
-was marked **closed / completed** on 2026-11-20. The owner recorded a fresh
+was marked **closed / completed** on 2026-11-20. The closure applies to the documented demo scope only, not production RTO/RPO or durable Free Redis guarantees. The owner recorded a fresh
 encrypted backup of the active Neon branch and a successful disposable
 PostgreSQL 18 restore on 2026-11-21; details are in
 [PORTFOLIO_BACKUP.md](PORTFOLIO_BACKUP.md) and [RECOVERY_DRILL.md](RECOVERY_DRILL.md).
@@ -22,12 +22,12 @@ remains disabled/limited; no PITR, guaranteed production RTO/RPO or production
 SLO is claimed.
 
 Latest repository heads and CI evidence:
-- Backend `main`: `4dbf1aa` (merge PR #298, 2026-11-22).
+- Backend `main` at the 2026-12-24 documentation review: `933ad8b488ce7f64bcf2f2828baaa190b5c72654` (includes merged PR #368). This is a repository head, not evidence of a new staging deployment.
+- The last recorded staging source remains `606e9b2d218dcafe6adf474019fad0212d003065`; no newer deployment is asserted here.
 - Frontend `main`: `7cd5d60` (merge PR #110, 2026-11-23).
-- Backend staging source remains `606e9b2`; do not confuse the deployed source SHA with the later repository heads. Historical CI run IDs below refer to their original SHAs, not these current heads.
+Historical CI run IDs below refer to their original SHAs, not the current repository head or the last recorded staging source.
 
-Issue [#141](https://github.com/Thang4869/TriAD-Backend/issues/141) observability
-acceptance is complete. Grafana Cloud Free receives OTLP traces from the live
+Issue [#141](https://github.com/Thang4869/TriAD-Backend/issues/141) is closed / completed. Its scoped observability acceptance verified that Grafana Cloud Free receives OTLP traces from the live
 `triad-api-staging` service. The deployed configuration enables tracing and
 uses the Grafana OTLP gateway with HTTP/protobuf and authenticated export.
 Sanitized exporter diagnostics are deployed; credentials, authorization
@@ -73,9 +73,9 @@ interpreted as a current deployment, configuration, or backup status.
 
 ## Historical recovery gate snapshot — 2026-10-24
 
-At the time of this snapshot, Issue #143 had been reopened because the local
+At the time of this 2026-10-24 historical snapshot, Issue #143 had been reopened because the local
 9.866-second recovery-only benchmark did not establish hosted backups, measured
-production RPO or full worker durability. The full-runtime recovery workflow
+production RPO or full worker durability. This historical state was superseded by the owner-operated evidence and Issue #143 closure recorded on 2026-11-20; it is not the current Issue state. The full-runtime recovery workflow
 was being prepared to exercise PostgreSQL 18 snapshot restore, authenticated
 archive/key roundtrip, committed-write markers, AOF SIGKILL recovery, actual
 Outbox Relay/BullMQ/SMTP-sink processing, authenticated API and reversible

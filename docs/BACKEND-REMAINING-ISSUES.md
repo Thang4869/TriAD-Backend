@@ -1,9 +1,9 @@
 # TriAD Backend — Remaining Issues & Audit Findings
 
-**Audit date:** 2026-12-08
+**Audit date:** 2026-12-24
 
 **Repository:** `Thang4869/TriAD-Backend`
-**Baseline:** current default branch `main`; changes from the 2026-11-30 audit are reconciled against merged source and release evidence.  
+**Baseline:** `main` at `933ad8b488ce7f64bcf2f2828baaa190b5c72654` (2026-12-24); statuses below are reconciled against the currently verified GitHub Issues and merged PRs.  
 **Release state:** **v1.0.0 published** — https://github.com/Thang4869/TriAD-Backend/releases/tag/v1.0.0.
 
 This is an evidence-based queue, not a production-readiness certification. “Fixed” means the change is present in the reviewed main-branch source; hosted behavior still requires the stated acceptance evidence.
@@ -12,22 +12,22 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 
 ### AUTH-01 — OAuth callbacks bypassed configured 2FA
 
-- **Status:** Implemented in the current local working tree; PR/merge and hosted staging acceptance pending.
+- **Status:** Implemented on `main` through [PR #331](https://github.com/Thang4869/TriAD-Backend/pull/331), with OAuth TOTP hardening in [PR #334](https://github.com/Thang4869/TriAD-Backend/pull/334), [PR #339](https://github.com/Thang4869/TriAD-Backend/pull/339) and [PR #345](https://github.com/Thang4869/TriAD-Backend/pull/345). Hosted Google OAuth + TOTP acceptance remains pending.
 - **File:** `src/modules/auth/strategies/oauth2.strategy.ts`
 - **Change:** Google and Facebook callback strategies check `user.is2FAEnabled`; 2FA-enabled users receive a short-lived pre-auth challenge and no access/refresh tokens before TOTP.
 - **Regression tests:** `tests/unit/modules/auth/oauth2.strategy-registration.test.ts`.
-- **Remaining:** OAuth-specific TOTP challenge UX is now implemented in Backend and Frontend: callback issues a five-minute HttpOnly cookie scoped to `/api/auth/verify-totp`; frontend completes the challenge without reading the pre-auth token. Run CI and hosted staging acceptance before treating the full journey as closed.
+- **Remaining:** The latest implementation uses a five-minute opaque, one-time exchange code stored by SHA-256 digest; TOTP validation remains required before session issuance. Hosted Google OAuth + TOTP acceptance is tracked separately in Frontend Issue #160; source/CI completion is not staging acceptance.
 
 ### AUTH-02 — Email-verification links could bypass 2FA
 
 - **Status:** Fixed in main.
 - **Files:** `src/modules/auth/auth.service.ts`, `src/modules/auth/auth.controller.ts` and corresponding auth unit tests.
 - **Change:** Already-verified and newly-verified accounts with 2FA enabled receive a one-use pre-auth challenge; authentication cookies are not issued before TOTP.
-- **Remaining:** Define and test a per-user invalidation policy for older outstanding verification links after resend or successful verification. Current one-use/expiry behavior does not provide a per-user revocation index.
+- **Completed:** Durable resend is implemented through the Outbox and merged in [PR #368](https://github.com/Thang4869/TriAD-Backend/pull/368), closing [Issue #361](https://github.com/Thang4869/TriAD-Backend/issues/361). Older verification-link invalidation is implemented and tracked as completed by [Issue #362](https://github.com/Thang4869/TriAD-Backend/issues/362). These code/CI closures do not establish hosted SMTP delivery; see [Issue #360](https://github.com/Thang4869/TriAD-Backend/issues/360).
 
 ### OAUTH-03 — Facebook email trust and account linking
 
-- **Status:** Secure fallback implemented in the current local working tree; provider disabled by default; PR/merge and staging acceptance pending.
+- **Status:** Secure identity fallback is implemented on `main` through [PR #331](https://github.com/Thang4869/TriAD-Backend/pull/331) and [PR #336](https://github.com/Thang4869/TriAD-Backend/pull/336). Facebook remains disabled by default; provider configuration and hosted acceptance are still pending.
 - **Files:** `src/config/index.ts`, `src/modules/auth/auth.routes.ts`, `src/modules/auth/strategies/oauth2.strategy.ts`, `src/modules/auth/auth.service.ts`, `src/modules/auth/infrastructure/repositories/prisma-auth.repository.ts`.
 - **Policy:** `FACEBOOK_OAUTH_ENABLED` defaults to `false`; credentials alone cannot enable the provider. Facebook email is always treated as unverified because the current profile contract does not provide trusted verification evidence.
 - **Existing email:** An unverified Facebook email cannot link to an existing account. No automatic account linking by matching email is permitted.
@@ -75,15 +75,15 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 
 ### QUALITY-07 — Repository-wide formatting gate
 
-- **Status:** Needs re-verification on current main.
-- **Historical evidence:** The 2026-11-30 audit reported 17 files failing `npm run format:check`. That historical result must not be presented as a current measurement.
-- **Next:** Run `npm run format:check` on current main. If it fails, list the exact current files and address formatting in a separate reviewable change.
+- **Status:** Historical measurement only; current main has not been re-measured for this register.
+- **Historical evidence:** The 2026-11-30 audit reported 17 files failing `npm run format:check`. This is not a current measurement.
+- **Next:** Run `npm run format:check` on an exact current-main checkout and record the output before claiming PASS.
 
 ### SECURITY-08 — Dependency audit
 
-- **Status:** Not certified clean; current findings require review.
-- **Historical evidence:** The 2026-11-30 audit could not reach npm advisory service (ECONNRESET), so vulnerability status was unknown at that time. A later production audit workflow reported one critical finding; inspect the exact current report/run and dependency path before deciding remediation.
-- **Next:** Re-run production and full dependency audits from a network that can reach the registry; save JSON/SARIF or workflow artifacts, identify direct/transitive dependency and fixed version, update lockfile, then rerun audit and CI. Do not call an unavailable audit “PASS”.
+- **Status:** No current all-severity inventory is certified by this register.
+- **Historical evidence:** The 2026-11-30 audit could not reach npm advisory service (ECONNRESET), and a later historical production report contained one critical finding. The dependency-audit gate passed in PR #368, but that gate result is not a reviewed all-severity inventory for every package.
+- **Next:** Re-run production and full dependency audits on an exact current-main checkout; retain both JSON reports and review every severity before claiming a clean inventory.
 
 ### OPS-09 — Backup continuity and recovery objectives
 
@@ -93,14 +93,23 @@ This is an evidence-based queue, not a production-readiness certification. “Fi
 
 ### OBS-10 — Observability SLO and alert operations
 
-- **Status:** Partial.
-- **Evidence:** Hosted OTLP trace ingestion and Grafana visibility were accepted under Issue #141.
-- **Next:** Add actionable service dashboards, alert rules, runbook links, trace/log correlation and measured SLO/burn-rate for critical flows. Trace visibility alone is not operational alert coverage.
+- **Status:** Partial; hosted OTLP trace visibility was accepted under closed [Issue #141](https://github.com/Thang4869/TriAD-Backend/issues/141). Metrics scrape, datasource verification, dashboard and alert operations remain open under [Issue #363](https://github.com/Thang4869/TriAD-Backend/issues/363).
+- **Evidence/limit:** Trace ingestion does not prove Prometheus metrics ingestion, dashboard correctness, alert delivery or an approved SLO.
 
 ### DOC-11 — Interview and architecture evidence
 
-- **Status:** Open.
-- **Next:** Create an interview Q&A / architecture decision guide tied to real code, tests, ADRs and workflow evidence. Clearly separate implemented runtime capabilities from interfaces, prototypes and future scope.
+- **Status:** Completed in scope; [Issue #364](https://github.com/Thang4869/TriAD-Backend/issues/364) was closed as completed on 2026-12-20. Keep the guide's claims aligned with source, tests and operational evidence; do not expand its scope implicitly.
+
+## Current operational follow-ups — 2026-12-24
+
+The following child Issues remain open in GitHub and require the stated environment evidence:
+
+- [#358 — Hosted login → cart → COD checkout journey](https://github.com/Thang4869/TriAD-Backend/issues/358): staging credentialed acceptance.
+- [#359 — Staging Outbox relay recovery with Redis/BullMQ](https://github.com/Thang4869/TriAD-Backend/issues/359): real staging queue/relay recovery drill.
+- [#360 — Staging verification-email delivery and SMTP recovery](https://github.com/Thang4869/TriAD-Backend/issues/360): controlled mailbox delivery and failure/replay evidence.
+- [#363 — Grafana metrics ingestion and service dashboard](https://github.com/Thang4869/TriAD-Backend/issues/363): hosted scrape, datasource, dashboard and alert verification.
+
+Completed follow-ups: [#361](https://github.com/Thang4869/TriAD-Backend/issues/361) (durable resend, merged [PR #368](https://github.com/Thang4869/TriAD-Backend/pull/368)), [#362](https://github.com/Thang4869/TriAD-Backend/issues/362) (verification-link invalidation), and [#364](https://github.com/Thang4869/TriAD-Backend/issues/364) (architecture/interview guide). Issue #365 tracks this documentation reconciliation and remains open until its reviewed change is merged.
 
 ## Verification record and interpretation
 

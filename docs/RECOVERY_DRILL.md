@@ -18,7 +18,7 @@ of the active Neon branch and a successful disposable PostgreSQL 18 restore on
 Free Redis persistence, PITR and guaranteed production RTO/RPO remain
 unestablished; these are not claimed by the accepted free-demo scope.
 
-**Historical baseline (2026-10-18):** The isolated PostgreSQL drill is merged and passed on `main` in [CI run #39116584480](https://github.com/Thang4869/TriAD-Backend/actions/runs/39116584480) ([restore-drill job](https://github.com/Thang4869/TriAD-Backend/actions/runs/39116584480/job/117643501456)). This proves the CI fixture only; deployed recovery evidence for issue [#143](https://github.com/Thang4869/TriAD-Backend/issues/143), including RTO/RPO, remains **OPEN**.
+**Historical baseline (2026-10-18):** The isolated PostgreSQL drill is merged and passed on `main` in [CI run #39116584480](https://github.com/Thang4869/TriAD-Backend/actions/runs/39116584480) ([restore-drill job](https://github.com/Thang4869/TriAD-Backend/actions/runs/39116584480/job/117643501456)). At that historical date, the deployed recovery evidence for Issue #143 remained open. Issue [#143](https://github.com/Thang4869/TriAD-Backend/issues/143) was later closed / completed on 2026-11-20 for the selected free-demo scope; this does not establish production RTO/RPO.
 
 ## Disposable CI drill
 
@@ -78,12 +78,11 @@ This is a local recovery benchmark, **not a production RTO guarantee**.
 - Test authenticated API requests and safe cutover/rollback.
 - Record separate staging/deployment recovery evidence.
 
-**Issue #143 remains OPEN** until the required acceptance criteria
-are satisfied. The snapshot boundary test does not establish actual RPO.
+Issue [#143](https://github.com/Thang4869/TriAD-Backend/issues/143) was subsequently closed / completed on 2026-11-20 for the selected free-demo backup/restore scope. The production-like objectives listed above (formal RTO/RPO, PITR and multi-day unattended reliability) remain unproven and were not implied by that closure.
 
 ---
 
-## Production-like acceptance (still OPEN)
+## Further production objectives (not included in closed Issue #143 scope)
 
 In a _separate_ staging environment, document backup schedule, retention, encryption/key recovery, restore operator and off-host storage. Restore to a new environment, apply/reconcile migrations, rebuild projections and replay eligible outbox items safely. Verify queue consumer restart, read-only/draining cutover and sample authenticated API requests. Measure recovery **from incident declared to service healthy** (RTO) and actual time gap between last committed write and durable recovered record (RPO) with timestamps, not benchmark inference. Record rollback procedures and explicitly approve RTO/RPO targets before calling I9 CLOSED.
 
@@ -154,8 +153,8 @@ PostgreSQL 16 CI drill is not a hosted export procedure.
 the best-effort local daily backup and manual retention/key custody. First real
 backup/restore and schedule evidence are still pending. Production RTO/RPO and
 hosted cutover are outside this demo acceptance.
-No paid resource, schedule, secret, IP allowlist or live datastore has been
-changed by this candidate. Keep #143 open even if the full-runtime CI passes.
+No paid resource, schedule, secret, IP allowlist or live datastore was
+changed by that historical candidate. The instruction to keep #143 open applied only at the time of the 2026-10-24 snapshot and was superseded by the 2026-11-20 closure record.
 
 
 ## Owner-operated backup, cutover and restore update — 2026-11-20
@@ -185,9 +184,7 @@ local-drill measurements above; those measurements are not hosted RTO/RPO.
   database cutover to Neon is complete, with the Render DB retained as rollback
   evidence/source.
 
-Issue #143 remains open until a fresh encrypted backup of the active Neon
-branch is restored into a disposable target and repeatable unattended scheduled
-runs are evidenced. Historical backup streak gaps remain; do not claim a seven-
+As of this 2026-11-20 snapshot, Issue #143 was still open pending a fresh encrypted backup restore and further schedule evidence. This statement is superseded by the 2026-11-21 closure record below: the selected free-demo acceptance was completed, while multi-day unattended reliability and production RTO/RPO remain unproven. Historical backup streak gaps remain; do not claim a seven-
 day streak. The completed staging cutover is distinct from full recovery
 acceptance. Do not claim guaranteed RTO/RPO or durable Free Redis/worker state. No hosted resource or schedule was
 changed by this documentation update.

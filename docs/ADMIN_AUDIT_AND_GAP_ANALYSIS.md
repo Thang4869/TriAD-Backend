@@ -36,12 +36,12 @@ Audited actions:
 
 Owner review deletion is intentionally not classified as an Admin action.
 Read-only dashboard, product, order, and review lists are not mutation events.
-No dedicated Admin user-management mutations exist in the inspected backend.
+Admin user lifecycle mutations are now implemented in the backend through [PR #337](https://github.com/Thang4869/TriAD-Backend/pull/337), merged 2026-12-08. The API includes user listing/search, lock/unlock, soft-delete/restore, session revocation and audit events; the frontend UI and hosted migration acceptance are separate concerns.
 
 Metadata is allowlisted to changed field names, status values, queue/job
 markers, bounded reason text, and error class. Passwords, hashes, tokens,
 cookies, authorization headers, request/response bodies, image buffers, and
-unapproved fields are not persisted.
+unapproved fields are not persisted. The table above describes the original #147 audit scope; later Admin user-lifecycle actions and their audit events were added separately by [PR #337](https://github.com/Thang4869/TriAD-Backend/pull/337).
 
 ## 2. API
 
@@ -125,7 +125,7 @@ DBA review; do not alter the checksum manually.
 | Priority | Finding                                                                                                       | Evidence / recommendation                                                                                          |
 | -------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | P0       | Audit success is not in the same transaction as every business mutation.                                      | Implement a shared transaction unit-of-work or an outbox-backed audit relay before claiming strict accountability. |
-| P1       | No Admin user lifecycle or role-management API was found.                                                     | Define least-privilege roles, MFA requirements, approval flow, and audit events before adding it.                  |
+| P1       | Admin user lifecycle API was delivered after this audit snapshot.                                            | [PR #337](https://github.com/Thang4869/TriAD-Backend/pull/337) added Admin-only listing/search, lock/unlock, soft-delete/restore, session revocation and audit events. Review frontend UI and hosted migration acceptance separately. |
 | P1       | No retention, archival, or restricted export automation exists.                                               | Set an approved retention period and operational ownership; keep exports bounded and access logged.                |
 | P1       | Image request and worker completion are separate events.                                                      | Monitor queue retries/dead letters and alert on missing completion records.                                        |
 | P2       | Order administration exposes status changes but not refund, fulfillment exception, or cancellation workflows. | Add domain-approved workflows with explicit authorization and audit coverage.                                      |
@@ -135,7 +135,7 @@ DBA review; do not alter the checksum manually.
 
 ## 6. Frontend assessment (`Thang4869/TriAD-12`)
 
-The paired repository was inspected at its current source, including
+The paired repository was inspected at the time of this assessment, including
 `src/modules/admin/AdminController.js`,
 `src/modules/admin/AdminProductController.js`,
 `src/modules/admin/AdminService.js`,
@@ -154,7 +154,7 @@ Missing or mismatched capabilities:
 - No frontend audit-log query screen or API client method.
 - No review moderation screen.
 - No image-upload workflow in the inspected Admin product controller.
-- No Admin user-management UI.
+- No Admin user-management UI was found in the inspected frontend snapshot; backend lifecycle APIs were added later by [PR #337](https://github.com/Thang4869/TriAD-Backend/pull/337).
 - Frontend product payload uses a single image URL field while backend supports
   queued multipart image processing; this is an API/UI mismatch.
 - Several destructive actions rely on browser `confirm` and interpolated HTML;

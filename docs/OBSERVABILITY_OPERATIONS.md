@@ -1,6 +1,6 @@
 # Observability operations
 
-**Status:** partial implementation; request/log/trace correlation is implemented in this change. Hosted dashboards, alert delivery and measured SLOs are not yet accepted.
+**Status (reviewed 2026-12-24):** request/log/trace correlation and the protected production `/metrics` route are implemented. Hosted OTLP trace visibility was accepted under closed Issue #141. Grafana metrics scrape, datasource, dashboard and alert acceptance remain open under [Issue #363](https://github.com/Thang4869/TriAD-Backend/issues/363); no measured or approved SLO is claimed.
 
 **Service:** `triad-api-staging`  
 **Trace backend:** Grafana Cloud Tempo / OTLP (see [OTLP staging acceptance](OTEL_STAGING_ACCEPTANCE.md))  
@@ -8,7 +8,7 @@
 
 ## Current evidence and limits
 
-- Hosted OTLP trace ingestion and trace visibility were verified on 2026-11-25. That proves trace ingestion, not alert coverage or a service-level objective.
+- Hosted OTLP trace ingestion and trace visibility were verified on 2026-11-25; the scoped acceptance is recorded under closed [Issue #141](https://github.com/Thang4869/TriAD-Backend/issues/141). This proves trace ingestion, not metrics scrape health, alert coverage or a service-level objective.
 - The application already registers Prometheus metrics for HTTP traffic, checkout, outbox, projections, queues, token-store failures and rate limiting.
 - The `/metrics` route is mounted in production only when `METRICS_BEARER_TOKEN` is configured; the route then requires a dedicated Bearer credential. Without the secret, production returns 404.
 - The current hosted ingestion design uses Grafana Cloud Metrics Endpoint to scrape the existing Prometheus registry over HTTPS. This is separate from the OTLP trace exporter.
@@ -86,7 +86,7 @@ Use multi-window burn-rate alerting only after the SLI is queryable. For a 99.5%
 
 Alert routing, contact ownership, notification delivery and resolved-notification behavior remain unverified until configured and tested in the Grafana Cloud workspace.
 
-## Remaining acceptance work
+## Remaining acceptance work — tracked by [Issue #363](https://github.com/Thang4869/TriAD-Backend/issues/363)
 
 - [x] Implement a dedicated Bearer-authenticated production `/metrics` route; it remains disabled until `METRICS_BEARER_TOKEN` is set.
 - [ ] Configure Grafana Cloud Metrics Endpoint with the Render secret and verify scrape health.

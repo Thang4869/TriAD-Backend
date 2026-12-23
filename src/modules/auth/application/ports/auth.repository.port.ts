@@ -29,6 +29,18 @@ export interface IAuthRepository {
 
   updateUser(id: string, data: Partial<AuthUser>): Promise<AuthUser>;
 
+  issueEmailVerificationToken(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+    mode: "INITIAL" | "RESEND",
+  ): Promise<boolean>;
+
+  consumeEmailVerificationToken(
+    tokenHash: string,
+    consumedAt: Date,
+  ): Promise<AuthUser | null>;
+
   createRefreshToken(
     token: string,
     userId: string,

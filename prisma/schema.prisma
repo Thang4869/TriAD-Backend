@@ -8,32 +8,35 @@ datasource db {
 }
 
 model User {
-  id                     String                 @id @default(cuid())
-  email                  String                 @unique
-  password               String?
-  firstName              String
-  lastName               String
-  phone                  String?
-  role                   Role                   @default(USER)
-  isVerified             Boolean                @default(false)
-  is2FAEnabled           Boolean                @default(false)
-  isSuspended            Boolean                @default(false)
-  deletedAt              DateTime?
-  tokenVersion           Int                    @default(0)
-  totpSecret             String?
-  createdAt              DateTime               @default(now())
-  updatedAt              DateTime               @updatedAt
-  cart                   Cart?
-  notifications          Notification[]
-  orders                 Order[]
-  refreshTokens          RefreshToken[]
-  reviews                Review[]
-  wishlistItems          WishlistItem[]
-  oauthAccounts          OAuthAccount[]
-  supportAssignedTickets SupportTicket[]        @relation("SupportAssignee")
-  supportMessages        SupportTicketMessage[] @relation("SupportMessageAuthor")
+  id                                 String                 @id @default(cuid())
+  email                              String                 @unique
+  password                           String?
+  firstName                          String
+  lastName                           String
+  phone                              String?
+  role                               Role                   @default(USER)
+  isVerified                         Boolean                @default(false)
+  emailVerificationTokenHash         String?   @db.VarChar(64)
+  emailVerificationTokenExpiresAt    DateTime?
+  is2FAEnabled                       Boolean                @default(false)
+  isSuspended                        Boolean                @default(false)
+  deletedAt                          DateTime?
+  tokenVersion                       Int                    @default(0)
+  totpSecret                         String?
+  createdAt                          DateTime               @default(now())
+  updatedAt                          DateTime               @updatedAt
+  cart                               Cart?
+  notifications                      Notification[]
+  orders                             Order[]
+  refreshTokens                      RefreshToken[]
+  reviews                            Review[]
+  wishlistItems                      WishlistItem[]
+  oauthAccounts                      OAuthAccount[]
+  supportAssignedTickets             SupportTicket[]        @relation("SupportAssignee")
+  supportMessages                    SupportTicketMessage[] @relation("SupportMessageAuthor")
 
   @@index([isSuspended, deletedAt, createdAt])
+  @@index([emailVerificationTokenHash])
   @@map("users")
 }
 

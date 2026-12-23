@@ -30,6 +30,8 @@ function createRepo(overrides: Partial<IAuthRepository> = {}): IAuthRepository {
     findUserById: vi.fn(),
     createUser: vi.fn(),
     updateUser: vi.fn(),
+    issueEmailVerificationToken: vi.fn().mockResolvedValue(true),
+    consumeEmailVerificationToken: vi.fn().mockResolvedValue(null),
     createRefreshToken: vi.fn().mockResolvedValue({}),
     findRefreshTokenByToken: vi.fn(),
     revokeRefreshToken: vi.fn().mockResolvedValue(true),

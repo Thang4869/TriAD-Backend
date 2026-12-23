@@ -174,6 +174,75 @@ export class PrismaAuthRepository
     return prisma.user.update({ where: { id }, data });
   }
 
+  async issueEmailVerificationToken(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+    mode: "INITIAL" | "RESEND",
+  ): Promise<boolean> {
+    const where: Prisma.UserWhereInput = {
+      id: userId,
+      isVerified: false,
+      isSuspended: false,
+      deletedAt: null,
+    };
+
+    if (mode === "INITIAL") {
+      // Outbox replays may reuse their deterministic token, never replace a resend.
+      where.OR = [
+        { emailVerificationTokenHash: null },
+        { emailVerificationTokenHash: tokenHash },
+      ];
+    }
+
+    const result = await prisma.user.updateMany({
+      where,
+      data: {
+        emailVerificationTokenHash: tokenHash,
+        emailVerificationTokenExpiresAt: expiresAt,
+      },
+    });
+    return result.count === 1;
+  }
+
+  async consumeEmailVerificationToken(
+    tokenHash: string,
+    consumedAt: Date,
+  ): Promise<AuthUser | null> {
+    return prisma.$transaction(async (tx) => {
+      const candidate = await tx.user.findFirst({
+        where: {
+          emailVerificationTokenHash: tokenHash,
+          emailVerificationTokenExpiresAt: { gt: consumedAt },
+          isVerified: false,
+          isSuspended: false,
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!candidate) return null;
+
+      const consumed = await tx.user.updateMany({
+        where: {
+          id: candidate.id,
+          emailVerificationTokenHash: tokenHash,
+          emailVerificationTokenExpiresAt: { gt: consumedAt },
+          isVerified: false,
+          isSuspended: false,
+          deletedAt: null,
+        },
+        data: {
+          isVerified: true,
+          emailVerificationTokenHash: null,
+          emailVerificationTokenExpiresAt: null,
+        },
+      });
+      if (consumed.count !== 1) return null;
+
+      return tx.user.findUnique({ where: { id: candidate.id } });
+    });
+  }
+
   async findRefreshTokenWithUser(
     token: string,
   ): Promise<(PrismaRefreshToken & { user: PrismaUser }) | null> {

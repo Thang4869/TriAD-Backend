@@ -1,11 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import prisma from "@core/database/prisma";
 import { PrismaAuthRepository } from "@modules/auth/infrastructure/repositories/prisma-auth.repository";
 import { RegistrationVerificationHandler } from "@modules/auth/event-handlers/registration-verification.handler";
 import { deserializeOutboxEvent } from "@core/outbox/outbox-event-schema";
 import type { UserRegisteredEvent } from "@shared/domain/events/user-events";
-import type { TokenStorePort } from "@modules/auth/application/ports/token-store.port";
 import type { EmailService } from "@shared/services/email.service";
 
 describe("PrismaAuthRepository (integration)", () => {
@@ -79,14 +78,12 @@ describe("PrismaAuthRepository (integration)", () => {
       aggregateId: outbox.aggregateId,
     }) as UserRegisteredEvent;
 
-    const set = vi.fn().mockResolvedValue(undefined);
     const sendVerificationEmail = vi
       .fn()
       .mockRejectedValueOnce(new Error("queue temporarily unavailable"))
       .mockResolvedValue(undefined);
     const handler = new RegistrationVerificationHandler(
       repository,
-      { set } as unknown as TokenStorePort,
       { sendVerificationEmail } as unknown as EmailService,
     );
 
@@ -97,12 +94,20 @@ describe("PrismaAuthRepository (integration)", () => {
       await prisma.outboxEvent.findUniqueOrThrow({ where: { id: outbox.id } }),
     ).toMatchObject({ publishedAt: null });
 
+    const firstUrl = vi.mocked(sendVerificationEmail).mock.calls[0][1];
+    const rawToken = new URL(firstUrl).searchParams.get("token");
+    expect(rawToken).toBeTruthy();
+    await expect(
+      prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
+    ).resolves.toMatchObject({
+      emailVerificationTokenHash: createHash("sha256")
+        .update(rawToken!)
+        .digest("hex"),
+    });
+
     await expect(handler.handle(event)).resolves.toBeUndefined();
     expect(sendVerificationEmail).toHaveBeenCalledTimes(2);
-    expect(set).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(set).mock.calls[0][0]).toBe(
-      vi.mocked(set).mock.calls[1][0],
-    );
+    expect(vi.mocked(sendVerificationEmail).mock.calls[1][1]).toBe(firstUrl);
     expect(vi.mocked(sendVerificationEmail).mock.calls[0][2]).toBe(
       vi.mocked(sendVerificationEmail).mock.calls[1][2],
     );
@@ -121,16 +126,141 @@ describe("PrismaAuthRepository (integration)", () => {
       eventName: outbox.eventName,
       aggregateId: outbox.aggregateId,
     }) as UserRegisteredEvent;
-    const set = vi.fn();
     const sendVerificationEmail = vi.fn();
     await new RegistrationVerificationHandler(
       repository,
-      { set } as unknown as TokenStorePort,
       { sendVerificationEmail } as unknown as EmailService,
     ).handle(event);
 
-    expect(set).not.toHaveBeenCalled();
     expect(sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it("issues only the newest token and atomically consumes it once", async () => {
+    const user = await repository.createUser({
+      email: `verification-state-${randomUUID()}@test.com`,
+      password: "hashed",
+      firstName: "Atomic",
+      lastName: "Verification",
+    });
+    const now = new Date();
+    const firstHash = createHash("sha256").update("first-token").digest("hex");
+    const secondHash = createHash("sha256").update("second-token").digest("hex");
+
+    await expect(
+      repository.issueEmailVerificationToken(
+        user.id,
+        firstHash,
+        new Date(now.getTime() + 60_000),
+        "INITIAL",
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      repository.issueEmailVerificationToken(
+        user.id,
+        secondHash,
+        new Date(now.getTime() + 60_000),
+        "RESEND",
+      ),
+    ).resolves.toBe(true);
+
+    // A delayed registration event cannot replace a newer resend.
+    await expect(
+      repository.issueEmailVerificationToken(
+        user.id,
+        firstHash,
+        new Date(now.getTime() + 60_000),
+        "INITIAL",
+      ),
+    ).resolves.toBe(false);
+
+    await expect(
+      repository.consumeEmailVerificationToken(firstHash, new Date()),
+    ).resolves.toBeNull();
+
+    const [winnerA, winnerB] = await Promise.all([
+      repository.consumeEmailVerificationToken(secondHash, new Date()),
+      repository.consumeEmailVerificationToken(secondHash, new Date()),
+    ]);
+    expect([winnerA, winnerB].filter(Boolean)).toHaveLength(1);
+    expect([winnerA, winnerB].filter(Boolean)[0]).toMatchObject({
+      id: user.id,
+      isVerified: true,
+      emailVerificationTokenHash: null,
+      emailVerificationTokenExpiresAt: null,
+    });
+  });
+
+  it("serializes concurrent resend and verification without reviving an older token", async () => {
+    const user = await repository.createUser({
+      email: `verification-race-${randomUUID()}@test.com`,
+      password: "hashed",
+      firstName: "Concurrent",
+      lastName: "Operations",
+    });
+    const issuedAt = new Date();
+    const oldHash = createHash("sha256").update("old-link").digest("hex");
+    const newHash = createHash("sha256").update("new-link").digest("hex");
+
+    await repository.issueEmailVerificationToken(
+      user.id,
+      oldHash,
+      new Date(issuedAt.getTime() + 60_000),
+      "INITIAL",
+    );
+
+    const [consumed, resent] = await Promise.all([
+      repository.consumeEmailVerificationToken(oldHash, new Date()),
+      repository.issueEmailVerificationToken(
+        user.id,
+        newHash,
+        new Date(issuedAt.getTime() + 60_000),
+        "RESEND",
+      ),
+    ]);
+
+    expect(Number(Boolean(consumed)) + Number(resent)).toBe(1);
+    await expect(
+      repository.consumeEmailVerificationToken(oldHash, new Date()),
+    ).resolves.toBeNull();
+
+    const finalUser = await prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+    });
+    if (consumed) {
+      expect(finalUser).toMatchObject({
+        isVerified: true,
+        emailVerificationTokenHash: null,
+      });
+    } else {
+      expect(finalUser).toMatchObject({
+        isVerified: false,
+        emailVerificationTokenHash: newHash,
+      });
+    }
+  });
+
+  it("rejects expired verification tokens without changing account state", async () => {
+    const user = await repository.createUser({
+      email: `verification-expired-${randomUUID()}@test.com`,
+      password: "hashed",
+      firstName: "Expired",
+      lastName: "Token",
+    });
+    const tokenHash = createHash("sha256").update("expired-token").digest("hex");
+    await repository.issueEmailVerificationToken(
+      user.id,
+      tokenHash,
+      new Date(Date.now() - 60_000),
+      "INITIAL",
+    );
+
+    await expect(
+      repository.consumeEmailVerificationToken(tokenHash, new Date()),
+    ).resolves.toBeNull();
+    await expect(repository.findUserById(user.id)).resolves.toMatchObject({
+      isVerified: false,
+      emailVerificationTokenHash: tokenHash,
+    });
   });
 
   it("updateUser cập nhật đúng field truyền vào", async () => {

@@ -29,6 +29,8 @@
 ## Newly added recovery verification (14/10/2026)
 
 - `AuthService.verifyEmail()` now consumes the current unexpired token digest and marks `isVerified=true` in one conditional PostgreSQL transaction. Replayed, expired, superseded, suspended, deleted, and already-verified accounts cannot obtain a session from an old link.
+
+During rollout, verification links issued before this migration that exist only in Redis will no longer be accepted. Users must request a fresh verification email; legacy Redis keys expire naturally.
 - `tests/integration/auth.registration-outbox-recovery.test.ts` uses real PostgreSQL outbox records, lease writes, `OutboxRelay` and `PrismaOutboxHandlerTracker`. It tests abandoned leases, authoritative PostgreSQL token issuance and a BullMQ enqueue outage with persisted retry/backoff and deterministic job identity.
 - The integration tests isolate claim selection to their own outbox IDs to avoid consuming unrelated fixtures. They do **not** simulate a real OS-level process kill or live Redis/BullMQ/SMTP connections. This remains an explicit staging release gate.
 

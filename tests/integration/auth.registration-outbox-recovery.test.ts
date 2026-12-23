@@ -186,6 +186,8 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
       data: { leaseUntil: new Date(Date.now() - 1000) },
     });
     vi.mocked(emailService.sendVerificationEmail).mockResolvedValue(undefined);
+    // Assert replay behavior independently from the three failed attempts.
+    vi.mocked(emailService.sendVerificationEmail).mockClear();
 
     await relay("restart-process").pollOnce();
 
@@ -195,7 +197,7 @@ describe("registration outbox recovery (real PostgreSQL)", () => {
       deadLetteredAt: null,
     });
     expect(await trackedStatus(event.id)).toBe("SUCCESS");
-    expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(2);
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(1);
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(
       { email: user.email, firstName: user.firstName },
       expect.stringContaining("/verify-email?token="),

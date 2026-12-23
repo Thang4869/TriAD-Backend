@@ -36,7 +36,10 @@ export class VerificationResendHandler {
     );
 
     // Superseded, consumed, expired or unavailable tokens must never be mailed.
-    if (!isCurrent || Date.now() >= event.occurredAt.getTime() + VERIFY_EMAIL_TTL_MS) {
+    if (
+      !isCurrent ||
+      Date.now() >= event.occurredAt.getTime() + VERIFY_EMAIL_TTL_MS
+    ) {
       return;
     }
 

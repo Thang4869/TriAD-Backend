@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-10-15  
 **Scope:** Auth and Reviews; production event relay + downstream projections.  
-**Status:** Initial verification email is durable through the merged [PR #164](https://github.com/Thang4869/TriAD-Backend/pull/164), CI PASS. A1/T6 recovery integration tests, including real SIGKILL relay recovery and dead-letter replay, have CI evidence through merged PR #169. Staging Redis/BullMQ/SMTP delivery evidence remains outstanding; no exactly-once delivery claim.
+**Status:** Initial registration verification and manual resend intents use the transactional Outbox. Resend implementation is under review in #361; CI and staging evidence are pending. A1/T6 recovery integration tests, including real SIGKILL relay recovery and dead-letter replay, have CI evidence through merged PR #169. Staging Redis/BullMQ/SMTP delivery evidence remains outstanding; no exactly-once delivery claim.
 
 ## Classification matrix
 
@@ -13,6 +13,7 @@
 | `UserEmailVerified`                                                    | `User.verify()` emits internally; no subscribed handler in `wire-domain-events.ts`                              | **Local only**: no downstream side effect currently. Not persisted or published. If a consumer is introduced, reassess durability together with the user update transaction.                                                                                                                        |
 | `UserPasswordChanged`, `UserTwoFactorEnabled`, `UserTwoFactorDisabled` | Domain event types exist; no subscribed handler                                                                 | **Not currently dispatched** from AuthService. No outbox required for an unconsumed event; introducing security notifications/audit consumers requires a separate reliable delivery design.                                                                                                         |
 | Initial account verification email                                     | `UserRegistered` transactional outbox → `RegistrationVerificationHandler` → PostgreSQL token digest + BullMQ `EmailService` | **Durable enqueue intent (CI PASS, live recovery outstanding)**: user/cart/event commit together; dispatcher retries after PostgreSQL/queue failure. Only a SHA-256 digest is stored in PostgreSQL; the event-derived HMAC token and stable BullMQ job ID support replay. PostgreSQL atomically replaces older token digests and consumes the current unexpired digest while marking the account verified. Provider delivery is at-least-once and can still fail; BullMQ retries are finite. |
+| Verification email resend                                              | `AuthService.resendVerificationEmail` → PostgreSQL token update + `VerificationEmailResendRequested` outbox event → `VerificationResendHandler` → BullMQ | **Durable intent (CI pending)**: token digest and event commit in one transaction. The handler derives the token from a unique event request ID, checks that the token is still current and unexpired, and enqueues with a stable idempotency key. Superseded resend events are skipped; queue failures are retried by Outbox Relay. Only the digest is stored in PostgreSQL; raw tokens are not included in event payloads. |
 
 ## Failure handling and crash windows
 
@@ -23,7 +24,7 @@
 - Initial verification email PostgreSQL/BullMQ enqueue fails: `UserRegistered` outbox row stays unpublished or retries until success/dead-letter, while registration can return success after the PostgreSQL commit. The user can use `resendVerificationEmail` if processing is delayed.
 - Replay uses the same HMAC-SHA256 verification token derived from `(userId, UserRegistered.occurredAt)` and a stable BullMQ job ID. Secrets/tokens are not stored in outbox payload. An existing verified user is skipped.
 - Sending SMTP mail is **not** atomic with BullMQ completion. Repeated emails can still occur after a job timeout/crash or after the BullMQ dedupe retention window. Dead-letter alerting/manual replay must be operationalized; no exactly-once email claim.
-- Manual `resendVerificationEmail` generates a random token, persists only its SHA-256 digest in PostgreSQL, then enqueues directly. A queue failure can still surface to the caller; durable resend delivery remains a separate follow-up tracked by #361.
+- Manual `resendVerificationEmail` creates a unique resend event and derives its HMAC token from the event identity. The token digest and outbox event commit atomically. Queue failures are retried by Outbox Relay; an event is skipped if a newer resend, verification, suspension, deletion or token expiry has made it obsolete.
 - `UserEmailVerified` has no subscriber, therefore intentionally not put into outbox. If audit/security consumers are implemented, address durability before subscribing.
 
 ## Newly added recovery verification (14/10/2026)

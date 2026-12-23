@@ -100,7 +100,7 @@ describe("VerificationResendHandler", () => {
 
     const expiresAt = vi.mocked(activateEmailVerificationToken).mock.calls[0][2];
     expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60 * 1000);
-    expect(sendVerificationEmail).toHaveBeenCalledOnce();
+    expect(sendVerificationEmail).toHaveBeenCalledTimes(1);
   });
 
   it("propagates queue errors so the outbox relay can retry", async () => {

@@ -83,11 +83,25 @@ start_api() {
     "$image" >/dev/null
 }
 ready() {
+  local response="$temporary/readiness-response.json"
+  local http_status="000"
   for attempt in $(seq 1 60); do
-    if curl --fail --silent --max-time 3 http://127.0.0.1:18000/health/ready | jq -e '.status == "up" and .components.database.status == "up" and .components.cache.status == "up" and .components.queues.status == "up"' >/dev/null; then return 0; fi
+    http_status="$(curl --silent --show-error --max-time 3 --output "$response" --write-out '%{http_code}' http://127.0.0.1:18000/health/ready 2>/dev/null || true)"
+    if [[ "$http_status" == "200" ]] && jq -e '.status == "up" and .components.database.status == "up" and .components.cache.status == "up" and .components.queues.status == "up"' "$response" >/dev/null 2>&1; then
+      return 0
+    fi
     sleep 1
   done
-  echo "Recovery API did not become ready" >&2; return 1
+  echo "Recovery API did not become ready (HTTP $http_status)" >&2
+  if [[ -f "$response" ]]; then
+    echo "Readiness response:" >&2
+    jq 'del(.details, .error, .stack)' "$response" >&2 2>/dev/null || head -c 4096 "$response" >&2 || true
+  fi
+  echo "API container state:" >&2
+  docker inspect --format '{{json .State}}' "$api" 2>&1 | jq '{Status, Running, Restarting, ExitCode, OOMKilled, Error, StartedAt, FinishedAt}' >&2 || true
+  echo "Sanitized API startup logs (last 120 lines):" >&2
+  docker logs --tail 120 "$api" 2>&1 | sed -E 's/(password|secret|token|authorization|cookie)([=: ]+)[^ ,"]+/\1\2[REDACTED]/Ig; s#(postgres(ql)?|redis)://[^/@ ]+:[^/@ ]+@#\1://[REDACTED]@#Ig' >&2 || true
+  return 1
 }
 start_api "$api" "$target_url"
 ready

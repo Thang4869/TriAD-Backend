@@ -219,6 +219,53 @@ describe("PrismaAuthRepository (integration)", () => {
     ).toBe(0);
   });
 
+  it("activates only the current resend token and refreshes its TTL", async () => {
+    const user = await repository.createUser({
+      email: `verification-resend-ttl-${randomUUID()}@test.com`,
+      password: "hashed",
+      firstName: "Resend",
+      lastName: "TTL",
+    });
+    const currentHash = createHash("sha256")
+      .update("current-resend-token")
+      .digest("hex");
+    const staleHash = createHash("sha256")
+      .update("stale-resend-token")
+      .digest("hex");
+    const expiredAt = new Date(Date.now() - 60_000);
+    const firstEvent = new VerificationEmailResendRequestedEvent(user.id);
+
+    await repository.persistVerificationEmailResend(
+      user.id,
+      currentHash,
+      expiredAt,
+      firstEvent,
+    );
+
+    const renewedExpiry = new Date(Date.now() + 15 * 60 * 1000);
+    await expect(
+      repository.activateEmailVerificationToken(
+        user.id,
+        currentHash,
+        renewedExpiry,
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      repository.activateEmailVerificationToken(
+        user.id,
+        staleHash,
+        renewedExpiry,
+      ),
+    ).resolves.toBe(false);
+
+    await expect(
+      prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
+    ).resolves.toMatchObject({
+      emailVerificationTokenHash: currentHash,
+      emailVerificationTokenExpiresAt: renewedExpiry,
+    });
+  });
+
   it("issues only the newest token and atomically consumes it once", async () => {
     const user = await repository.createUser({
       email: `verification-state-${randomUUID()}@test.com`,

@@ -14,12 +14,14 @@ export class UserRegisteredEvent extends BaseDomainEvent {
 
 export class VerificationEmailResendRequestedEvent extends BaseDomainEvent {
   static readonly eventName = "VerificationEmailResendRequested";
-  public readonly requestId = randomUUID();
+  public readonly requestId: string;
 
   constructor(public readonly userId: string) {
+    const requestId = randomUUID();
     super(userId, VerificationEmailResendRequestedEvent.eventName, {
-      requestId: this.requestId,
+      requestId,
     });
+    this.requestId = requestId;
   }
 }
 

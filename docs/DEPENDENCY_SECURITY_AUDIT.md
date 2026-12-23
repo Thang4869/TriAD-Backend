@@ -1,6 +1,6 @@
 # TriAD Backend — Dependency Security (B9/B10)
 
-**Audit snapshot date:** 2026-10-24 · **Document refreshed:** 2026-11-20 · **Tracking:** [#141](https://github.com/Thang4869/TriAD-Backend/issues/141) (open).
+**Audit snapshot date:** 2026-10-24 · **Document refreshed:** 2026-12-24 · **Tracking:** [#141](https://github.com/Thang4869/TriAD-Backend/issues/141) (closed / completed 2026-11-24).
 
 > **Historical evidence, not a current scan.** The severity counts and package
 > versions below describe the 24 Oct 2026 audit only. They must not be used as
@@ -86,7 +86,7 @@ remains: explicit Redis/frontend URLs, production CORS and JWT/TOTP/SMTP/Cloudin
 requirements; test defaults live only in `tests/setup-env.ts`. `API_EDGE_SECRET`
 is optional for direct/local modes, and if configured requires `TRUST_PROXY=0`.
 
-**Current status (2026-11-25):** Issue #141's scoped observability acceptance is
+**Historical status (2026-11-25; Issue #141 closed 2026-11-24):** The issue's scoped acceptance was recorded as
 complete. Grafana Cloud received traces from the deployed `triad-api-staging`
 service; Grafana Explore showed HTTP server spans and child network spans, and
 the trace detail view confirmed parent/child relationships and durations. This
@@ -99,8 +99,7 @@ not been reviewed for this update. Re-run production and full-graph audits on
 the exact candidate commit, attach both JSON reports, and inspect the full
 output before making a current vulnerability-count claim. Cloudinary staging
 upload acceptance passed on 24 Oct. SMTP delivery remains a separate
-acceptance item. This documentation update changes no packages, lockfiles,
-hosting configuration or deployment state.
+acceptance item. The later durable verification-email resend implementation was merged in [PR #368](https://github.com/Thang4869/TriAD-Backend/pull/368); its dependency-audit workflow passed for that candidate, but that result is not a fresh all-severity vulnerability inventory. This documentation update changes no packages, lockfiles, hosting configuration or deployment state.
 
 ## Reproduce
 

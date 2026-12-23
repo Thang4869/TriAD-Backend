@@ -55,7 +55,7 @@ function createFakeRepository(overrides = {}): IAuthRepository {
     updateUser: vi.fn(),
     issueEmailVerificationToken: vi.fn().mockResolvedValue(true),
     persistVerificationEmailResend: vi.fn().mockResolvedValue(true),
-    isCurrentEmailVerificationToken: vi.fn().mockResolvedValue(true),
+    activateEmailVerificationToken: vi.fn().mockResolvedValue(true),
     consumeEmailVerificationToken: vi.fn().mockResolvedValue(null),
     createRefreshToken: vi.fn(),
     findRefreshTokenByToken: vi.fn(),

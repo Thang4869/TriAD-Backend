@@ -25,7 +25,7 @@ export class VerificationResendHandler {
 
     const token = createHmac("sha256", config.JWT_PREAUTH_SECRET)
       .update(
-        `verification-resend:v1:${event.aggregateId}:${event.occurredAt.toISOString()}`,
+        `verification-resend:v1:${event.aggregateId}:${event.requestId}`,
       )
       .digest("hex");
     const tokenHash = createHash("sha256").update(token).digest("hex");
@@ -44,7 +44,7 @@ export class VerificationResendHandler {
     await this.emailService.sendVerificationEmail(
       { email: user.email, firstName: user.firstName },
       verifyUrl,
-      `verification-resend:${user.id}:${event.occurredAt.getTime()}`,
+      `verification-resend:${user.id}:${event.requestId}`,
     );
   }
 }

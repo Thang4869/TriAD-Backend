@@ -164,7 +164,7 @@ describe("verification resend outbox recovery (real PostgreSQL)", () => {
     expect(persisted.publishedAt).toBeInstanceOf(Date);
     expect(persisted.deadLetteredAt).toBeNull();
     expect(await trackedStatus(outboxEvent.id)).toBe("SUCCESS");
-    expect(emailService.sendVerificationEmail).toHaveBeenCalledOnce();
+    expect(emailService.sendVerificationEmail).toHaveBeenCalledTimes(1);
     expect(emailService.sendVerificationEmail).toHaveBeenCalledWith(
       { email: user.email, firstName: user.firstName },
       expect.stringContaining("/verify-email?token="),

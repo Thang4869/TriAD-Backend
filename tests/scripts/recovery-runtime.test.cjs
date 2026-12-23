@@ -51,11 +51,16 @@ test("starts the production recovery API with a valid disposable edge secret", (
     path.resolve(__dirname, "../../scripts/acceptance/recovery-runtime.sh"),
     "utf8",
   );
-  const match = script.match(/-e API_EDGE_SECRET=([^\s]+)/);
-  assert.ok(match, "API_EDGE_SECRET must be passed to the recovery container");
+  const match = script.match(/edge_secret="([^"]+)"/);
+  assert.ok(match, "a disposable API_EDGE_SECRET must be configured");
   assert.ok(
     match[1].length >= 32,
     "the disposable API_EDGE_SECRET must satisfy production configuration",
+  );
+  assert.match(
+    script,
+    /-e "API_EDGE_SECRET=\\$edge_secret"/,
+    "the production API container must receive the configured edge secret",
   );
 });
 

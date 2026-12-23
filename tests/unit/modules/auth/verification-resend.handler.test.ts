@@ -17,19 +17,19 @@ const user = {
 
 function createHandler() {
   const findUserById = vi.fn().mockResolvedValue(user);
-  const isCurrentEmailVerificationToken = vi.fn().mockResolvedValue(true);
+  const activateEmailVerificationToken = vi.fn().mockResolvedValue(true);
   const sendVerificationEmail = vi.fn().mockResolvedValue(undefined);
   const handler = new VerificationResendHandler(
-    { findUserById, isCurrentEmailVerificationToken } as unknown as Pick<
+    { findUserById, activateEmailVerificationToken } as unknown as Pick<
       IAuthRepository,
-      "findUserById" | "isCurrentEmailVerificationToken"
+      "findUserById" | "activateEmailVerificationToken"
     >,
     { sendVerificationEmail } as unknown as EmailService,
   );
   return {
     handler,
     findUserById,
-    isCurrentEmailVerificationToken,
+    activateEmailVerificationToken,
     sendVerificationEmail,
   };
 }
@@ -38,14 +38,17 @@ describe("VerificationResendHandler", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("reconstructs a stable token and idempotency key when an event is replayed", async () => {
-    const { handler, isCurrentEmailVerificationToken, sendVerificationEmail } =
+    const { handler, activateEmailVerificationToken, sendVerificationEmail } =
       createHandler();
     const event = new VerificationEmailResendRequestedEvent(user.id);
 
     await handler.handle(event);
     await handler.handle(event);
 
-    expect(isCurrentEmailVerificationToken).toHaveBeenCalledTimes(2);
+    expect(activateEmailVerificationToken).toHaveBeenCalledTimes(2);
+    expect(
+      vi.mocked(activateEmailVerificationToken).mock.calls[0][2],
+    ).toBeInstanceOf(Date);
     const firstUrl = vi.mocked(sendVerificationEmail).mock.calls[0][1];
     const secondUrl = vi.mocked(sendVerificationEmail).mock.calls[1][1];
     expect(firstUrl).toBe(secondUrl);
@@ -68,27 +71,36 @@ describe("VerificationResendHandler", () => {
     );
   });
 
-  it("does not enqueue superseded, expired or unavailable tokens", async () => {
+  it("does not enqueue superseded or unavailable resend events", async () => {
     const {
       handler,
       findUserById,
-      isCurrentEmailVerificationToken,
+      activateEmailVerificationToken,
       sendVerificationEmail,
     } = createHandler();
-    vi.mocked(isCurrentEmailVerificationToken).mockResolvedValueOnce(false);
+    vi.mocked(activateEmailVerificationToken).mockResolvedValueOnce(false);
 
     await handler.handle(new VerificationEmailResendRequestedEvent(user.id));
-
-    const expiredEvent = new VerificationEmailResendRequestedEvent(user.id);
-    Object.defineProperty(expiredEvent, "occurredAt", {
-      value: new Date(Date.now() - 16 * 60 * 1000),
-    });
-    await handler.handle(expiredEvent);
 
     vi.mocked(findUserById).mockResolvedValueOnce(null);
     await handler.handle(new VerificationEmailResendRequestedEvent(user.id));
 
     expect(sendVerificationEmail).not.toHaveBeenCalled();
+  });
+
+  it("renews the token lifetime when an outbox event is delayed", async () => {
+    const { handler, activateEmailVerificationToken, sendVerificationEmail } =
+      createHandler();
+    const event = new VerificationEmailResendRequestedEvent(user.id);
+    Object.defineProperty(event, "occurredAt", {
+      value: new Date(Date.now() - 16 * 60 * 1000),
+    });
+
+    await handler.handle(event);
+
+    const expiresAt = vi.mocked(activateEmailVerificationToken).mock.calls[0][2];
+    expect(expiresAt.getTime()).toBeGreaterThan(Date.now() + 14 * 60 * 1000);
+    expect(sendVerificationEmail).toHaveBeenCalledOnce();
   });
 
   it("propagates queue errors so the outbox relay can retry", async () => {

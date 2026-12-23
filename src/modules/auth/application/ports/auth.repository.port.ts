@@ -37,10 +37,10 @@ export interface IAuthRepository {
     event: VerificationEmailResendRequestedEvent,
   ): Promise<boolean>;
 
-  isCurrentEmailVerificationToken(
+  activateEmailVerificationToken(
     userId: string,
     tokenHash: string,
-    checkedAt: Date,
+    expiresAt: Date,
   ): Promise<boolean>;
 
   issueEmailVerificationToken(

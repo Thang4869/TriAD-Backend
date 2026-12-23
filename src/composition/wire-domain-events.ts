@@ -17,7 +17,10 @@ import {
   ReviewCreatedEvent,
   ReviewDeletedEvent,
 } from "@shared/domain/events/review-events";
-import { UserRegisteredEvent } from "@shared/domain/events/user-events";
+import {
+  UserRegisteredEvent,
+  VerificationEmailResendRequestedEvent,
+} from "@shared/domain/events/user-events";
 
 import { registerOrderEventSubscriptions } from "@modules/orders/order-event-subscriptions";
 
@@ -54,6 +57,9 @@ export function wireDomainEvents(container: Container): void {
   const projectionHandler = container.resolve(TOKENS.ProjectionHandler);
   const registrationVerificationHandler = container.resolve(
     TOKENS.RegistrationVerificationHandler,
+  );
+  const verificationResendHandler = container.resolve(
+    TOKENS.VerificationResendHandler,
   );
 
   // Order placed: external side effects.
@@ -97,6 +103,12 @@ export function wireDomainEvents(container: Container): void {
     registrationVerificationHandler.handle.bind(
       registrationVerificationHandler,
     ),
+  );
+
+  eventBus.subscribe(
+    VerificationEmailResendRequestedEvent.eventName,
+    "VerificationResendHandler",
+    verificationResendHandler.handle.bind(verificationResendHandler),
   );
 
   // Dashboard projection.

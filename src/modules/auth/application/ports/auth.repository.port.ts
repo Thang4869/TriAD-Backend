@@ -4,6 +4,7 @@ import type {
   AuthRefreshToken,
   AuthRefreshTokenWithUser,
 } from "./auth-refresh-token";
+import type { VerificationEmailResendRequestedEvent } from "@shared/domain/events/user-events";
 
 export interface CreateUserData {
   email: string;
@@ -28,6 +29,19 @@ export interface IAuthRepository {
   resolveOAuthIdentity(data: OAuthIdentity): Promise<OAuthResolution>;
 
   updateUser(id: string, data: Partial<AuthUser>): Promise<AuthUser>;
+
+  persistVerificationEmailResend(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+    event: VerificationEmailResendRequestedEvent,
+  ): Promise<boolean>;
+
+  activateEmailVerificationToken(
+    userId: string,
+    tokenHash: string,
+    expiresAt: Date,
+  ): Promise<boolean>;
 
   issueEmailVerificationToken(
     userId: string,

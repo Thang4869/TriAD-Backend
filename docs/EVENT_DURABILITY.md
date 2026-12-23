@@ -2,7 +2,7 @@
 
 **Reviewed:** 2026-10-15  
 **Scope:** Auth and Reviews; production event relay + downstream projections.  
-**Status:** Initial verification email is durable through the merged [PR #164](https://github.com/Thang4869/TriAD-Backend/pull/164), CI PASS. A1/T6 recovery integration tests, including real SIGKILL relay recovery and dead-letter replay, have CI evidence through merged PR #169. Staging Redis/BullMQ/SMTP delivery evidence remains outstanding; no exactly-once delivery claim.
+**Status:** Initial registration verification is durable through merged PR #164. Manual resend durability is implemented in PR #368; CI and staging evidence are pending. A1/T6 recovery integration tests, including real SIGKILL relay recovery and dead-letter replay, have CI evidence through merged PR #169. Staging Redis/BullMQ/SMTP delivery evidence remains outstanding; no exactly-once delivery claim.
 
 ## Classification matrix
 
@@ -13,6 +13,7 @@
 | `UserEmailVerified`                                                    | `User.verify()` emits internally; no subscribed handler in `wire-domain-events.ts`                              | **Local only**: no downstream side effect currently. Not persisted or published. If a consumer is introduced, reassess durability together with the user update transaction.                                                                                                                        |
 | `UserPasswordChanged`, `UserTwoFactorEnabled`, `UserTwoFactorDisabled` | Domain event types exist; no subscribed handler                                                                 | **Not currently dispatched** from AuthService. No outbox required for an unconsumed event; introducing security notifications/audit consumers requires a separate reliable delivery design.                                                                                                         |
 | Initial account verification email                                     | `UserRegistered` transactional outbox → `RegistrationVerificationHandler` → PostgreSQL token digest + BullMQ `EmailService` | **Durable enqueue intent (CI PASS, live recovery outstanding)**: user/cart/event commit together; dispatcher retries after PostgreSQL/queue failure. Only a SHA-256 digest is stored in PostgreSQL; the event-derived HMAC token and stable BullMQ job ID support replay. PostgreSQL atomically replaces older token digests and consumes the current unexpired digest while marking the account verified. Provider delivery is at-least-once and can still fail; BullMQ retries are finite. |
+| Verification email resend                                              | `AuthService.resendVerificationEmail` → PostgreSQL token update + `VerificationEmailResendRequested` outbox event → `VerificationResendHandler` → BullMQ | **Durable intent (CI pending)**: token digest and event commit in one transaction. The handler derives the token from a unique event request ID, atomically confirms that the token is still current, and refreshes its 15-minute expiry when attempting delivery. This prevents a prolonged queue outage from consuming the link lifetime before it is sent. Enqueue uses a stable idempotency key; superseded resend events are skipped and queue failures are retried by Outbox Relay. Only the digest is stored in PostgreSQL; raw tokens are not included in event payloads. |
 
 ## Failure handling and crash windows
 
@@ -23,7 +24,7 @@
 - Initial verification email PostgreSQL/BullMQ enqueue fails: `UserRegistered` outbox row stays unpublished or retries until success/dead-letter, while registration can return success after the PostgreSQL commit. The user can use `resendVerificationEmail` if processing is delayed.
 - Replay uses the same HMAC-SHA256 verification token derived from `(userId, UserRegistered.occurredAt)` and a stable BullMQ job ID. Secrets/tokens are not stored in outbox payload. An existing verified user is skipped.
 - Sending SMTP mail is **not** atomic with BullMQ completion. Repeated emails can still occur after a job timeout/crash or after the BullMQ dedupe retention window. Dead-letter alerting/manual replay must be operationalized; no exactly-once email claim.
-- Manual `resendVerificationEmail` generates a random token, persists only its SHA-256 digest in PostgreSQL, then enqueues directly. A queue failure can still surface to the caller; durable resend delivery remains a separate follow-up tracked by #361.
+- Manual `resendVerificationEmail` creates a unique resend event and derives its HMAC token from the event identity. The token digest and outbox event commit atomically. Queue failures are retried by Outbox Relay; each delivery attempt refreshes the current token's 15-minute expiry. An event is skipped if a newer resend, verification, suspension or deletion has made it obsolete.
 - `UserEmailVerified` has no subscriber, therefore intentionally not put into outbox. If audit/security consumers are implemented, address durability before subscribing.
 
 ## Newly added recovery verification (14/10/2026)
@@ -69,8 +70,8 @@ do not label this test complete using mocks alone.
 ## Reproducible evidence / release gate
 
 1. `npm run typecheck`, `npm run lint`, `npm run architecture:check`.
-2. `npm run test:unit -- tests/unit/modules/auth/auth.service.test.ts tests/unit/modules/auth/registration-verification.handler.test.ts tests/unit/core/di/domain-event-wiring.test.ts tests/unit/jobs/email.job.test.ts`.
-3. `npm run test:integration -- tests/integration/auth.repository.test.ts tests/integration/reviews.repository.test.ts` (Postgres/Redis/Testcontainers available).
+2. `npm run test:unit -- tests/unit/modules/auth/auth.service.test.ts tests/unit/modules/auth/registration-verification.handler.test.ts tests/unit/modules/auth/verification-resend.handler.test.ts tests/unit/core/di/domain-event-wiring.test.ts tests/unit/jobs/email.job.test.ts`.
+3. `npm run test:integration -- tests/integration/auth.repository.test.ts tests/integration/auth.verification-resend-outbox-recovery.test.ts tests/integration/reviews.repository.test.ts` (Postgres/Redis/Testcontainers available).
 4. Verify rollback injection for password and OAuth registrations, single event on repeated OAuth callback, existing Reviews transactional tests.
 5. Integration: `tests/integration/auth.repository.test.ts` replays committed `UserRegistered` event after simulated queue error with a stable token/job ID. CI PASS still required.
 6. Run an actual outbox relay restart/kill-process and SMTP/Redis outage scenario before claiming crash recovery or an email delivery SLO.

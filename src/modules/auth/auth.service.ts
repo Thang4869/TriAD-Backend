@@ -22,6 +22,7 @@ import {
   OAuthIdentityUntrustedError,
   OAuthAccountDeletedError,
 } from "./application/errors/oauth-identity.errors";
+import { VerificationEmailResendRequestedEvent } from "@shared/domain/events/user-events";
 
 export interface AuthTokens {
   accessToken: string;
@@ -97,7 +98,24 @@ export class AuthService {
   async resendVerificationEmail(email: string) {
     const user = await this.repository.findUserByEmail(email);
     if (user && !user.isVerified && !user.isSuspended && !user.deletedAt) {
-      await this.sendVerificationEmail(user);
+      const event = new VerificationEmailResendRequestedEvent(user.id);
+      const token = crypto
+        .createHmac("sha256", config.JWT_PREAUTH_SECRET)
+        .update(
+          `verification-resend:v1:${event.aggregateId}:${event.requestId}`,
+        )
+        .digest("hex");
+      const tokenHash = crypto
+        .createHash("sha256")
+        .update(token)
+        .digest("hex");
+
+      await this.repository.persistVerificationEmailResend(
+        user.id,
+        tokenHash,
+        new Date(event.occurredAt.getTime() + 15 * 60 * 1000),
+        event,
+      );
     }
     return {
       message:
@@ -498,25 +516,4 @@ export class AuthService {
     return resolution.user;
   }
 
-  private async sendVerificationEmail(user: AuthUser) {
-    const verificationToken = crypto.randomBytes(32).toString("hex");
-    const issuedAt = new Date();
-    const tokenHash = crypto.createHash("sha256")
-      .update(verificationToken)
-      .digest("hex");
-    const issued = await this.repository.issueEmailVerificationToken(
-      user.id,
-      tokenHash,
-      new Date(issuedAt.getTime() + 15 * 60 * 1000),
-      "RESEND",
-    );
-
-    if (!issued) return;
-
-    const verifyUrl = `${config.FRONTEND_URL}/verify-email?token=${verificationToken}`;
-    await this.emailService.sendVerificationEmail(
-      { email: user.email, firstName: user.firstName },
-      verifyUrl,
-    );
-  }
 }

@@ -69,8 +69,12 @@ describe("VerificationResendHandler", () => {
   });
 
   it("does not enqueue superseded, expired or unavailable tokens", async () => {
-    const { handler, findUserById, isCurrentEmailVerificationToken, sendVerificationEmail } =
-      createHandler();
+    const {
+      handler,
+      findUserById,
+      isCurrentEmailVerificationToken,
+      sendVerificationEmail,
+    } = createHandler();
     vi.mocked(isCurrentEmailVerificationToken).mockResolvedValueOnce(false);
     const expiredEvent = new VerificationEmailResendRequestedEvent(user.id);
     Object.defineProperty(expiredEvent, "occurredAt", {

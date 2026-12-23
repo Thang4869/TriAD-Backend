@@ -7,6 +7,7 @@ import { EventBus } from "@shared/domain/event-bus/event-bus";
 import type { ProjectionHandler } from "@core/outbox/projection-handler";
 import type { OrderPlacedHandler } from "@modules/checkout/event-handlers/order-placed.handler";
 import type { RegistrationVerificationHandler } from "@modules/auth/event-handlers/registration-verification.handler";
+import type { VerificationResendHandler } from "@modules/auth/event-handlers/verification-resend.handler";
 import type { OrderStatusChangedHandler } from "@modules/orders/event-handlers/order-status-changed.handler";
 
 import { wireDomainEvents } from "@/composition/wire-domain-events";
@@ -34,6 +35,10 @@ function createTestContainer(): {
     handle: vi.fn(),
   } as unknown as RegistrationVerificationHandler;
 
+  const verificationResendHandler = {
+    handle: vi.fn(),
+  } as unknown as VerificationResendHandler;
+
   const orderStatusChangedHandler = {
     handle: vi.fn(),
   } as unknown as OrderStatusChangedHandler;
@@ -46,6 +51,10 @@ function createTestContainer(): {
   container.register(
     TOKENS.RegistrationVerificationHandler,
     () => registrationVerificationHandler,
+  );
+  container.register(
+    TOKENS.VerificationResendHandler,
+    () => verificationResendHandler,
   );
 
   container.register(
@@ -70,7 +79,7 @@ describe("Domain event wiring", () => {
       }),
     );
 
-    expect(subscriptions).toHaveLength(15);
+    expect(subscriptions).toHaveLength(16);
 
     expect(subscriptions).toContainEqual({
       eventName: "OrderPlaced",
@@ -102,6 +111,11 @@ describe("Domain event wiring", () => {
       handlerName: "RegistrationVerificationHandler",
     });
 
+    expect(subscriptions).toContainEqual({
+      eventName: "VerificationEmailResendRequested",
+      handlerName: "VerificationResendHandler",
+    });
+
     expect(
       subscriptions.filter((entry) => entry.eventName === "OrderCancelled"),
     ).toHaveLength(0);
@@ -120,7 +134,7 @@ describe("Domain event wiring", () => {
     wireDomainEvents(container);
     wireDomainEvents(container);
 
-    expect(subscribe).toHaveBeenCalledTimes(15);
+    expect(subscribe).toHaveBeenCalledTimes(16);
   });
 
   it("registers subscriptions for a different EventBus", () => {
@@ -133,7 +147,7 @@ describe("Domain event wiring", () => {
     wireDomainEvents(first.container);
     wireDomainEvents(second.container);
 
-    expect(firstSubscribe).toHaveBeenCalledTimes(15);
-    expect(secondSubscribe).toHaveBeenCalledTimes(15);
+    expect(firstSubscribe).toHaveBeenCalledTimes(16);
+    expect(secondSubscribe).toHaveBeenCalledTimes(16);
   });
 });

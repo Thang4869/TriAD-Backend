@@ -26,6 +26,8 @@ import {
 import crypto from "crypto";
 
 const POLL_INTERVAL_MS = 2_000;
+const MAX_POLL_FAILURE_BACKOFF_MS = 30_000;
+const OBSERVABILITY_REFRESH_INTERVAL_MS = 30_000;
 const BATCH_SIZE = 50;
 const MAX_ATTEMPTS = 10;
 const LOCK_LEASE_SECONDS = 60;
@@ -69,6 +71,9 @@ export class OutboxRelay {
   private running = false;
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private heartbeatInFlight = false;
+  private consecutivePollFailures = 0;
+  private nextPollAt = 0;
+  private lastObservabilityRefreshAt = 0;
   private activeClaimIds = new Set<string>();
   private readonly pollIntervalMs: number;
   private readonly batchSize: number;
@@ -98,7 +103,7 @@ export class OutboxRelay {
     if (this.timer) return;
 
     this.timer = setInterval(() => {
-      if (this.inFlightPoll) return;
+      if (this.inFlightPoll || Date.now() < this.nextPollAt) return;
 
       this.inFlightPoll = this.pollOnce().finally(() => {
         this.inFlightPoll = null;
@@ -134,6 +139,8 @@ export class OutboxRelay {
           this.maxAttempts,
           this.leaseDurationSeconds,
         );
+        this.consecutivePollFailures = 0;
+        this.nextPollAt = 0;
       } finally {
         observeSafely(
           outboxClaimDurationSeconds,
@@ -155,7 +162,17 @@ export class OutboxRelay {
         this.stopHeartbeat();
       }
     } catch (error) {
-      logger.error("OutboxRelay poll failed", { error });
+      this.consecutivePollFailures += 1;
+      const backoffMs = Math.min(
+        this.pollIntervalMs * 2 ** this.consecutivePollFailures,
+        MAX_POLL_FAILURE_BACKOFF_MS,
+      );
+      this.nextPollAt = Date.now() + backoffMs;
+      logger.error("OutboxRelay poll failed; backing off before retry", {
+        error,
+        consecutiveFailures: this.consecutivePollFailures,
+        retryInMs: backoffMs,
+      });
     } finally {
       this.running = false;
     }
@@ -326,6 +343,12 @@ export class OutboxRelay {
   }
 
   private async refreshObservability(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastObservabilityRefreshAt < OBSERVABILITY_REFRESH_INTERVAL_MS) {
+      return;
+    }
+    this.lastObservabilityRefreshAt = now;
+
     try {
       const snapshot = await this.store.getObservabilitySnapshot();
       outboxLagSeconds.set(

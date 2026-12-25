@@ -415,6 +415,16 @@ describe("OutboxRelay.pollOnce", () => {
     expect(outboxDeadLetteredEvents.set).toHaveBeenCalledWith(3);
   });
 
+  it("throttles observability snapshots across frequent polls", async () => {
+    vi.mocked(store.claimBatch).mockResolvedValue([] as never);
+
+    const relay = new OutboxRelay(store, handlerTracker, createEventBus());
+    await relay.pollOnce();
+    await relay.pollOnce();
+
+    expect(store.getObservabilitySnapshot).toHaveBeenCalledOnce();
+  });
+
   it("does not overwrite valid metrics or block delivery when the snapshot fails", async () => {
     vi.mocked(store.claimBatch).mockResolvedValue([ROW] as never);
     vi.mocked(store.getObservabilitySnapshot).mockRejectedValue(
@@ -852,6 +862,25 @@ describe("OutboxRelay scheduled poll overlap guard", () => {
   });
 
   afterEach(() => vi.useRealTimers());
+
+  it("backs off scheduled retries after a database poll failure", async () => {
+    vi.mocked(store.claimBatch)
+      .mockRejectedValueOnce(new Error("pool exhausted") as never)
+      .mockResolvedValue([] as never);
+    const relay = new OutboxRelay(store, handlerTracker, createEventBus());
+
+    relay.start();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(store.claimBatch).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(store.claimBatch).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(store.claimBatch).toHaveBeenCalledTimes(2);
+
+    await relay.stop();
+  });
 
   it("skips scheduled ticks while a previous poll is still in flight", async () => {
     let releaseClaim!: (rows: unknown[]) => void;

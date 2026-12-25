@@ -502,8 +502,12 @@ describe("OutboxRelay.pollOnce", () => {
       new OutboxRelay(store, handlerTracker, createEventBus()).pollOnce(),
     ).resolves.toBeUndefined();
     expect(logger.error).toHaveBeenCalledWith(
-      "OutboxRelay poll failed",
-      expect.any(Object),
+      "OutboxRelay poll failed; backing off before retry",
+      expect.objectContaining({
+        error: expect.any(Error),
+        consecutiveFailures: 1,
+        retryInMs: expect.any(Number),
+      }),
     );
   });
 

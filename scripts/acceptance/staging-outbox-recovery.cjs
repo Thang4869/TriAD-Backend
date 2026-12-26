@@ -182,14 +182,14 @@ async function run() {
     fixtureCreated = true;
 
     const { OutboxMaintenanceService } = require("../../dist/core/outbox/outbox-maintenance.service");
-    const { PrismaOutboxMaintenanceStore } = require("../dist/core/outbox/prisma-outbox-maintenance.store");
+    const { PrismaOutboxMaintenanceStore } = require("../../dist/core/outbox/prisma-outbox-maintenance.store");
     const replay = await new OutboxMaintenanceService(
       new PrismaOutboxMaintenanceStore(),
     ).replayDeadLetters([eventIds[1]]);
     assert.deepEqual(replay.replayedIds, [eventIds[1]]);
 
-    const { OutboxRelay } = require("../dist/core/outbox/outbox-relay");
-    const { PrismaOutboxHandlerTracker } = require("../dist/core/outbox/outbox-handler-tracker");
+    const { OutboxRelay } = require("../../dist/core/outbox/outbox-relay");
+    const { PrismaOutboxHandlerTracker } = require("../../dist/core/outbox/outbox-handler-tracker");
     const { EventBus } = require("../../dist/shared/domain/event-bus/event-bus");
     const eventBus = new EventBus();
     eventBus.subscribe(EVENT_NAME, "StagingRecoveryBullMqProbeHandler", async (event) => {

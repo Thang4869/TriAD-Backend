@@ -1,0 +1,77 @@
+name: Staging Outbox and BullMQ recovery acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Confirm that this run may create and delete disposable staging fixtures.
+        required: true
+        type: choice
+        options:
+          - I_APPROVE_DISPOSABLE_TRIAD_STAGING_FIXTURES
+
+permissions:
+  contents: read
+
+concurrency:
+  group: triad-staging-outbox-recovery
+  cancel-in-progress: false
+
+jobs:
+  staging-recovery:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: triad-staging-recovery
+    steps:
+      - name: Checkout approved default branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        run: npx prisma generate
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/triad_staging
+
+      - name: Build production runtime modules
+        run: npm run build
+
+      - name: Verify staging target guards and cleanup behavior
+        run: node --test tests/scripts/staging-outbox-recovery.test.cjs
+
+      - name: Run explicitly approved staging recovery probe
+        env:
+          STAGING_RECOVERY_ENABLED: "true"
+          STAGING_RECOVERY_TARGET: triad-api-staging
+          STAGING_RECOVERY_REDIS_RESOURCE: triad-redis-staging
+          STAGING_RECOVERY_CONFIRMATION: ${{ inputs.confirmation }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          STAGING_RECOVERY_DATABASE_HOST: ${{ vars.STAGING_RECOVERY_DATABASE_HOST }}
+          STAGING_RECOVERY_DATABASE_NAME: ${{ vars.STAGING_RECOVERY_DATABASE_NAME }}
+          STAGING_RECOVERY_REDIS_HOST: ${{ vars.STAGING_RECOVERY_REDIS_HOST }}
+          STAGING_RECOVERY_COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/acceptance/staging-outbox-recovery.cjs > staging-outbox-recovery-evidence.json
+          cat staging-outbox-recovery-evidence.json
+
+      - name: Upload sanitized staging recovery evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: staging-outbox-recovery-evidence
+          path: staging-outbox-recovery-evidence.json
+          retention-days: 14
+          if-no-files-found: ignore

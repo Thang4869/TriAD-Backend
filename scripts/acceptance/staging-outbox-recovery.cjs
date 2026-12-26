@@ -149,6 +149,12 @@ async function waitForCompletedJob(job, queue, queueEvents) {
   return attemptsMade;
 }
 
+function createCleanupFailureError(runId, eventIds, queueName) {
+  return new Error(
+    `Staging recovery probe cleanup was incomplete (runId=${runId}, queueName=${queueName}, eventIds=${eventIds.join(",")}); inspect only these fixture IDs and the run-scoped queue before manual cleanup. Refusing to report PASS.`,
+  );
+}
+
 async function run() {
   const target = validateStagingEnvironment();
   const runId = crypto.randomUUID();
@@ -342,9 +348,7 @@ async function run() {
       }
     }
     if (cleanupFailed) {
-      throw new Error(
-        `Staging recovery probe cleanup was incomplete (${cleanupContext}); inspect only these fixture IDs and the run-scoped queue before manual cleanup. Refusing to report PASS.`,
-      );
+      throw createCleanupFailureError(runId, eventIds, queueName);
     }
   }
   process.stdout.write(JSON.stringify(evidence, null, 2) + "\n");
@@ -362,4 +366,5 @@ module.exports = {
   validateStagingEnvironment,
   ScopedPrismaOutboxRelayStore,
   cleanupProbeRedisResources,
+  createCleanupFailureError,
 };

@@ -278,8 +278,21 @@ async function run() {
       ],
     }, null, 2) + "\n");
   } finally {
-    if (relay) await relay.stop();
-    if (worker) await worker.close();
+    try {
+      if (relay) await relay.stop();
+    } catch (error) {
+      process.stderr.write(`Outbox relay shutdown failed: ${error.stack || error}\\n`);
+    }
+    try {
+      if (worker) await worker.close();
+    } catch (error) {
+      process.stderr.write(`BullMQ worker shutdown failed: ${error.stack || error}\\n`);
+    }
+    try {
+      await queueEvents.close();
+    } catch (error) {
+      process.stderr.write(`BullMQ QueueEvents shutdown failed: ${error.stack || error}\\n`);
+    }
     try {
       await prisma.outboxEvent.deleteMany({
         where: {
@@ -301,7 +314,6 @@ async function run() {
       process.stderr.write(`Staging Redis cleanup failed: ${error.stack || error}\\n`);
     }
     await Promise.allSettled([
-      queueEvents.close(),
       queue.close(),
       queueConnection.quit(),
       workerConnection.quit(),

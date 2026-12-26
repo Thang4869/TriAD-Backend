@@ -2,7 +2,10 @@
 
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { validateStagingEnvironment } = require("../../scripts/acceptance/staging-outbox-recovery.cjs");
+const {
+  validateStagingEnvironment,
+  cleanupProbeRedisResources,
+} = require("../../scripts/acceptance/staging-outbox-recovery.cjs");
 
 function environment(overrides = {}) {
   return {
@@ -63,4 +66,81 @@ test("refuses local databases and databases without a staging name", () => {
     DATABASE_URL: "postgresql://fixture:fixture@ep-triad-staging.example.net:5432/production",
     STAGING_RECOVERY_DATABASE_NAME: "production",
   })), /does not identify staging/);
+});
+
+
+test("requires explicit staging connection secrets and allowlist variables", () => {
+  assert.throws(() => validateStagingEnvironment(environment({
+    DATABASE_URL: "",
+  })), /DATABASE_URL staging secret/);
+  assert.throws(() => validateStagingEnvironment(environment({
+    STAGING_RECOVERY_REDIS_HOST: "",
+  })), /Approved Redis host/);
+});
+
+test("rejects non-PostgreSQL and non-Redis connection schemes", () => {
+  assert.throws(() => validateStagingEnvironment(environment({
+    DATABASE_URL: "https://ep-triad-staging.example.net/triad_staging",
+  })), /PostgreSQL connection URL/);
+  assert.throws(() => validateStagingEnvironment(environment({
+    REDIS_URL: "https://redis-triad-staging.example.net",
+  })), /Redis connection URL/);
+});
+
+test("cleans only the run-scoped BullMQ queue and exact attempt keys", async () => {
+  const calls = [];
+  const queue = {
+    async obliterate(options) {
+      calls.push(["obliterate", options]);
+    },
+  };
+  const connection = {
+    async del(...keys) {
+      calls.push(["del", ...keys]);
+      return keys.length;
+    },
+    async keys() {
+      throw new Error("Broad Redis key scans are forbidden");
+    },
+  };
+
+  await cleanupProbeRedisResources(queue, connection, [
+    "triad:staging-recovery:run-123:attempts:job-1",
+    "triad:staging-recovery:run-123:attempts:job-2",
+  ]);
+
+  assert.deepEqual(calls, [
+    ["obliterate", { force: true }],
+    ["del",
+      "triad:staging-recovery:run-123:attempts:job-1",
+      "triad:staging-recovery:run-123:attempts:job-2",
+    ],
+  ]);
+});
+
+test("does not issue a Redis delete when there are no attempt keys", async () => {
+  let deleteCalled = false;
+  const queue = { async obliterate() {} };
+  const connection = {
+    async del() {
+      deleteCalled = true;
+    },
+  };
+
+  await cleanupProbeRedisResources(queue, connection, []);
+  assert.equal(deleteCalled, false);
+});
+
+test("reports cleanup failures instead of silently ignoring them", async () => {
+  const queue = {
+    async obliterate() {
+      throw new Error("queue cleanup failed");
+    },
+  };
+  const connection = { async del() { return 1; } };
+
+  await assert.rejects(
+    cleanupProbeRedisResources(queue, connection, []),
+    /Failed to clean up run-scoped staging Redis resources/,
+  );
 });

@@ -153,7 +153,12 @@ async function run() {
   const runId = crypto.randomUUID();
   const eventIds = [crypto.randomUUID(), crypto.randomUUID()];
   const queueName = `triad-staging-recovery-${runId}`;
-  const redisOptions = { maxRetriesPerRequest: null, enableReadyCheck: true };
+  const redisOptions = {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: true,
+    connectTimeout: 10_000,
+    retryStrategy: (attempt) => attempt > 10 ? null : Math.min(attempt * 500, 5_000),
+  };
   // Use the same Prisma singleton as the production Outbox tracker and maintenance store.
   const prisma = require("../../dist/core/database/prisma").default;
   const queueConnection = new Redis(process.env.REDIS_URL, redisOptions);
@@ -284,19 +289,19 @@ async function run() {
       if (relay) await relay.stop();
     } catch (error) {
       cleanupFailed = true;
-      process.stderr.write(`Outbox relay shutdown failed: ${error.stack || error}\\n`);
+      process.stderr.write(`Outbox relay shutdown failed: ${error.stack || error}\n`);
     }
     try {
       if (worker) await worker.close();
     } catch (error) {
       cleanupFailed = true;
-      process.stderr.write(`BullMQ worker shutdown failed: ${error.stack || error}\\n`);
+      process.stderr.write(`BullMQ worker shutdown failed: ${error.stack || error}\n`);
     }
     try {
       await queueEvents.close();
     } catch (error) {
       cleanupFailed = true;
-      process.stderr.write(`BullMQ QueueEvents shutdown failed: ${error.stack || error}\\n`);
+      process.stderr.write(`BullMQ QueueEvents shutdown failed: ${error.stack || error}\n`);
     }
     try {
       await prisma.outboxEvent.deleteMany({
@@ -308,7 +313,7 @@ async function run() {
       });
     } catch (error) {
       cleanupFailed = true;
-      process.stderr.write(`Staging fixture cleanup failed: ${error.stack || error}\\n`);
+      process.stderr.write(`Staging fixture cleanup failed: ${error.stack || error}\n`);
     }
     try {
       await cleanupProbeRedisResources(
@@ -318,7 +323,7 @@ async function run() {
       );
     } catch (error) {
       cleanupFailed = true;
-      process.stderr.write(`Staging Redis cleanup failed: ${error.stack || error}\\n`);
+      process.stderr.write(`Staging Redis cleanup failed: ${error.stack || error}\n`);
     }
     const closeResults = await Promise.allSettled([
       queue.close(),
@@ -330,14 +335,14 @@ async function run() {
     for (const result of closeResults) {
       if (result.status === "rejected") {
         cleanupFailed = true;
-        process.stderr.write(`Staging resource shutdown failed: ${result.reason.stack || result.reason}\\n`);
+        process.stderr.write(`Staging resource shutdown failed: ${result.reason.stack || result.reason}\n`);
       }
     }
     if (cleanupFailed) {
       throw new Error("Staging recovery probe cleanup was incomplete; refusing to report PASS");
     }
   }
-  process.stdout.write(JSON.stringify(evidence, null, 2) + "\\n");
+  process.stdout.write(JSON.stringify(evidence, null, 2) + "\n");
 }
 
 if (require.main === module) {

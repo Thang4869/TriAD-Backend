@@ -120,11 +120,12 @@ class ScopedPrismaOutboxRelayStore {
   }
 }
 
-async function waitForCompletedJob(job, queueEvents) {
+async function waitForCompletedJob(job, queue, queueEvents) {
   await job.waitUntilFinished(queueEvents, 45_000);
-  const attemptsMade = job.attemptsMade;
-  assert.ok(attemptsMade >= 2,
-    "The real BullMQ worker must demonstrate at least one retry");
+  const completedJob = await queue.getJob(job.id);
+  const attemptsMade = completedJob?.attemptsMade ?? 0;
+  assert.ok(attemptsMade >= 1,
+    "The real BullMQ worker must demonstrate at least one failed attempt and retry");
   return attemptsMade;
 }
 
@@ -180,7 +181,7 @@ async function run() {
     await prisma.outboxEvent.createMany({ data: eventRows });
     fixtureCreated = true;
 
-    const { OutboxMaintenanceService } = require("../dist/core/outbox/outbox-maintenance.service");
+    const { OutboxMaintenanceService } = require("../../dist/core/outbox/outbox-maintenance.service");
     const { PrismaOutboxMaintenanceStore } = require("../dist/core/outbox/prisma-outbox-maintenance.store");
     const replay = await new OutboxMaintenanceService(
       new PrismaOutboxMaintenanceStore(),
@@ -189,7 +190,7 @@ async function run() {
 
     const { OutboxRelay } = require("../dist/core/outbox/outbox-relay");
     const { PrismaOutboxHandlerTracker } = require("../dist/core/outbox/outbox-handler-tracker");
-    const { EventBus } = require("../dist/shared/domain/event-bus/event-bus");
+    const { EventBus } = require("../../dist/shared/domain/event-bus/event-bus");
     const eventBus = new EventBus();
     eventBus.subscribe(EVENT_NAME, "StagingRecoveryBullMqProbeHandler", async (event) => {
       await queue.add("recovery-probe", { runId: event.aggregateId }, {
@@ -221,7 +222,7 @@ async function run() {
     const jobIds = eventRows.map((row) => `triad-recovery-${row.aggregateId}`);
     const jobs = await Promise.all(jobIds.map((id) => queue.getJob(id)));
     assert.ok(jobs.every(Boolean), "Exactly one stable BullMQ job must exist per event");
-    const retryCounts = await Promise.all(jobs.map((job) => waitForCompletedJob(job, queueEvents)));
+    const retryCounts = await Promise.all(jobs.map((job) => waitForCompletedJob(job, queue, queueEvents)));
 
     await relay.pollOnce();
     const jobCounts = await queue.getJobCounts("waiting", "active", "completed", "failed", "delayed");

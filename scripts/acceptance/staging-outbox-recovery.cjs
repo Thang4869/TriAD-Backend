@@ -83,6 +83,7 @@ class ScopedPrismaOutboxRelayStore {
   }
 
   async updateClaimed(id, owner, data) {
+    if (!this.eventIds.includes(id)) return false;
     const result = await this.prisma.outboxEvent.updateMany({
       where: { id, lockOwner: owner, publishedAt: null, deadLetteredAt: null,
         leaseUntil: { gt: new Date() } },
@@ -153,6 +154,8 @@ async function run() {
   const runId = crypto.randomUUID();
   const eventIds = [crypto.randomUUID(), crypto.randomUUID()];
   const queueName = `triad-staging-recovery-${runId}`;
+  const cleanupContext = `runId=${runId} queueName=${queueName} eventIds=${eventIds.join(",")}`;
+  process.stderr.write(`Staging recovery probe started: ${cleanupContext}\\n`);
   const redisOptions = {
     maxRetriesPerRequest: null,
     enableReadyCheck: true,
@@ -339,7 +342,9 @@ async function run() {
       }
     }
     if (cleanupFailed) {
-      throw new Error("Staging recovery probe cleanup was incomplete; refusing to report PASS");
+      throw new Error(
+        `Staging recovery probe cleanup was incomplete (${cleanupContext}); inspect only these fixture IDs and the run-scoped queue before manual cleanup. Refusing to report PASS.`,
+      );
     }
   }
   process.stdout.write(JSON.stringify(evidence, null, 2) + "\n");

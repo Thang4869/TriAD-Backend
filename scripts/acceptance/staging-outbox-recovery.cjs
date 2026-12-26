@@ -161,7 +161,7 @@ async function run() {
   const eventIds = [crypto.randomUUID(), crypto.randomUUID()];
   const queueName = `triad-staging-recovery-${runId}`;
   const cleanupContext = `runId=${runId} queueName=${queueName} eventIds=${eventIds.join(",")}`;
-  process.stderr.write(`Staging recovery probe started: ${cleanupContext}\\n`);
+  process.stderr.write(`Staging recovery probe started: ${cleanupContext}\n`);
   const redisOptions = {
     maxRetriesPerRequest: null,
     enableReadyCheck: true,

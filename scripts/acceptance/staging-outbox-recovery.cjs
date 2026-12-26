@@ -2,7 +2,6 @@
 
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { PrismaClient } = require("@prisma/client");
 const Redis = require("ioredis");
 const { Queue, QueueEvents, Worker } = require("bullmq");
 
@@ -11,6 +10,11 @@ const TARGET_REDIS_RESOURCE = "triad-redis-staging";
 const EVENT_NAME = "StagingRecoveryProbe";
 
 function validateStagingEnvironment(environment = process.env) {
+  assert.ok(environment.DATABASE_URL, "DATABASE_URL staging secret is required");
+  assert.ok(environment.REDIS_URL, "REDIS_URL staging secret is required");
+  assert.ok(environment.STAGING_RECOVERY_DATABASE_HOST, "Approved PostgreSQL host variable is required");
+  assert.ok(environment.STAGING_RECOVERY_DATABASE_NAME, "Approved PostgreSQL database variable is required");
+  assert.ok(environment.STAGING_RECOVERY_REDIS_HOST, "Approved Redis host variable is required");
   assert.equal(environment.STAGING_RECOVERY_ENABLED, "true",
     "Set STAGING_RECOVERY_ENABLED=true only for an approved staging drill");
   assert.equal(environment.STAGING_RECOVERY_TARGET, TARGET_SERVICE,
@@ -25,8 +29,9 @@ function validateStagingEnvironment(environment = process.env) {
   const redisUrl = new URL(environment.REDIS_URL);
   const databaseName = databaseUrl.pathname.slice(1);
 
-  assert.ok(databaseUrl.hostname && databaseUrl.hostname !== "localhost" &&
-    databaseUrl.hostname !== "127.0.0.1",
+  assert.ok(["postgres:", "postgresql:"].includes(databaseUrl.protocol),
+    "A PostgreSQL connection URL is required");
+  assert.ok(databaseUrl.hostname && !["localhost", "127.0.0.1", "::1"].includes(databaseUrl.hostname),
   "A remote staging PostgreSQL host is required");
   assert.equal(databaseUrl.hostname, environment.STAGING_RECOVERY_DATABASE_HOST,
     "PostgreSQL host does not match the explicitly approved staging host");
@@ -35,8 +40,9 @@ function validateStagingEnvironment(environment = process.env) {
   assert.match(databaseName, /staging/i,
     "Refusing a database whose name does not identify staging");
 
-  assert.ok(redisUrl.hostname && redisUrl.hostname !== "localhost" &&
-    redisUrl.hostname !== "127.0.0.1",
+  assert.ok(["redis:", "rediss:"].includes(redisUrl.protocol),
+    "A Redis connection URL is required");
+  assert.ok(redisUrl.hostname && !["localhost", "127.0.0.1", "::1"].includes(redisUrl.hostname),
   "A remote staging Redis host is required");
   assert.equal(redisUrl.hostname, environment.STAGING_RECOVERY_REDIS_HOST,
     "Redis host does not match the explicitly approved staging host");
@@ -120,6 +126,19 @@ class ScopedPrismaOutboxRelayStore {
   }
 }
 
+async function cleanupProbeRedisResources(queue, workerConnection, attemptKeys) {
+  const cleanupResults = await Promise.allSettled([
+    queue.obliterate({ force: true }),
+    ...(attemptKeys.length > 0 ? [workerConnection.del(...attemptKeys)] : []),
+  ]);
+  const failures = cleanupResults
+    .filter((result) => result.status === "rejected")
+    .map((result) => result.reason);
+  if (failures.length > 0) {
+    throw new AggregateError(failures, "Failed to clean up run-scoped staging Redis resources");
+  }
+}
+
 async function waitForCompletedJob(job, queue, queueEvents) {
   await job.waitUntilFinished(queueEvents, 45_000);
   const completedJob = await queue.getJob(job.id);
@@ -135,16 +154,17 @@ async function run() {
   const eventIds = [crypto.randomUUID(), crypto.randomUUID()];
   const queueName = `triad-staging-recovery-${runId}`;
   const redisOptions = { maxRetriesPerRequest: null, enableReadyCheck: true };
-  const prisma = new PrismaClient();
+  // Use the same Prisma singleton as the production Outbox tracker and maintenance store.
+  const prisma = require("../../dist/core/database/prisma").default;
   const queueConnection = new Redis(process.env.REDIS_URL, redisOptions);
   const workerConnection = new Redis(process.env.REDIS_URL, redisOptions);
   const eventsConnection = new Redis(process.env.REDIS_URL, redisOptions);
   const queue = new Queue(queueName, { connection: queueConnection });
   const queueEvents = new QueueEvents(queueName, { connection: eventsConnection });
   const attemptsKeyPrefix = `triad:staging-recovery:${runId}:attempts:`;
+  const jobIds = eventIds.map((_, index) => `triad-recovery-${runId}-${index}`);
   let worker;
   let relay;
-  let fixtureCreated = false;
 
   try {
     await Promise.all([queue.waitUntilReady(), queueEvents.waitUntilReady()]);
@@ -179,7 +199,6 @@ async function run() {
       } : {}),
     }));
     await prisma.outboxEvent.createMany({ data: eventRows });
-    fixtureCreated = true;
 
     const { OutboxMaintenanceService } = require("../../dist/core/outbox/outbox-maintenance.service");
     const { PrismaOutboxMaintenanceStore } = require("../../dist/core/outbox/prisma-outbox-maintenance.store");
@@ -219,7 +238,8 @@ async function run() {
       "Both pending and replayed events must be published by the production relay");
     assert.ok(rows.every((row) => row.deadLetteredAt === null));
 
-    const jobIds = eventRows.map((row) => `triad-recovery-${row.aggregateId}`);
+    const expectedJobIds = eventRows.map((row) => `triad-recovery-${row.aggregateId}`);
+    assert.deepEqual(expectedJobIds, jobIds, "BullMQ job IDs must remain stable and run-scoped");
     const jobs = await Promise.all(jobIds.map((id) => queue.getJob(id)));
     assert.ok(jobs.every(Boolean), "Exactly one stable BullMQ job must exist per event");
     const retryCounts = await Promise.all(jobs.map((job) => waitForCompletedJob(job, queue, queueEvents)));
@@ -260,15 +280,26 @@ async function run() {
   } finally {
     if (relay) await relay.stop();
     if (worker) await worker.close();
-    if (fixtureCreated) {
-      await prisma.outboxEvent.deleteMany({ where: { id: { in: eventIds } } });
+    try {
+      await prisma.outboxEvent.deleteMany({
+        where: {
+          id: { in: eventIds },
+          eventName: EVENT_NAME,
+          aggregateId: { in: eventIds.map((_, index) => `${runId}-${index}`) },
+        },
+      });
+    } catch (error) {
+      process.stderr.write(`Staging fixture cleanup failed: ${error.stack || error}\\n`);
     }
-    const jobs = await queue.getJobs(["waiting", "active", "completed", "failed", "delayed"]);
-    for (const job of jobs) {
-      if (job) await job.remove().catch(() => undefined);
+    try {
+      await cleanupProbeRedisResources(
+        queue,
+        workerConnection,
+        jobIds.map((jobId) => attemptsKeyPrefix + jobId),
+      );
+    } catch (error) {
+      process.stderr.write(`Staging Redis cleanup failed: ${error.stack || error}\\n`);
     }
-    const keys = await workerConnection.keys(attemptsKeyPrefix + "*");
-    if (keys.length) await workerConnection.del(...keys);
     await Promise.allSettled([
       queueEvents.close(),
       queue.close(),
@@ -288,4 +319,8 @@ if (require.main === module) {
   });
 }
 
-module.exports = { validateStagingEnvironment, ScopedPrismaOutboxRelayStore };
+module.exports = {
+  validateStagingEnvironment,
+  ScopedPrismaOutboxRelayStore,
+  cleanupProbeRedisResources,
+};

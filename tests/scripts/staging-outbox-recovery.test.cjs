@@ -4,7 +4,9 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   validateStagingEnvironment,
+  ScopedPrismaOutboxRelayStore,
   cleanupProbeRedisResources,
+  createCleanupFailureError,
 } = require("../../scripts/acceptance/staging-outbox-recovery.cjs");
 
 function environment(overrides = {}) {
@@ -143,4 +145,52 @@ test("reports cleanup failures instead of silently ignoring them", async () => {
     cleanupProbeRedisResources(queue, connection, []),
     /Failed to clean up run-scoped staging Redis resources/,
   );
+});
+
+
+test("refuses to update an Outbox row outside the run-scoped fixture IDs", async () => {
+  let updateCalled = false;
+  const store = new ScopedPrismaOutboxRelayStore({
+    outboxEvent: {
+      async updateMany() {
+        updateCalled = true;
+        return { count: 1 };
+      },
+    },
+  }, ["fixture-event-1"]);
+
+  assert.equal(await store.updateClaimed("unrelated-event", "probe-owner", {
+    publishedAt: new Date(),
+  }), false);
+  assert.equal(updateCalled, false);
+});
+
+test("updates only an Outbox row included in the run-scoped fixture IDs", async () => {
+  let updateWhere;
+  const store = new ScopedPrismaOutboxRelayStore({
+    outboxEvent: {
+      async updateMany(args) {
+        updateWhere = args.where;
+        return { count: 1 };
+      },
+    },
+  }, ["fixture-event-1"]);
+
+  assert.equal(await store.updateClaimed("fixture-event-1", "probe-owner", {
+    publishedAt: new Date(),
+  }), true);
+  assert.equal(updateWhere.id, "fixture-event-1");
+});
+
+test("includes run ID and exact cleanup scope in cleanup failure diagnostics", () => {
+  const error = createCleanupFailureError(
+    "run-123",
+    ["event-1", "event-2"],
+    "triad-staging-recovery-run-123",
+  );
+
+  assert.match(error.message, /runId=run-123/);
+  assert.match(error.message, /eventIds=event-1,event-2/);
+  assert.match(error.message, /queueName=triad-staging-recovery-run-123/);
+  assert.match(error.message, /Refusing to report PASS/);
 });

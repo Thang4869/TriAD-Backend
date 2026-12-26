@@ -165,6 +165,8 @@ async function run() {
   const jobIds = eventIds.map((_, index) => `triad-recovery-${runId}-${index}`);
   let worker;
   let relay;
+  let evidence;
+  let cleanupFailed = false;
 
   try {
     await Promise.all([queue.waitUntilReady(), queueEvents.waitUntilReady()]);
@@ -256,7 +258,7 @@ async function run() {
     assert.equal(handlerLogs.length, 2);
     assert.ok(handlerLogs.every((log) => log.status === "SUCCESS"));
 
-    process.stdout.write(JSON.stringify({
+    evidence = {
       status: "PASS",
       target: TARGET_SERVICE,
       redisResource: TARGET_REDIS_RESOURCE,
@@ -276,21 +278,24 @@ async function run() {
         "The relay starts after the event is persisted; this is restart/replay coverage, not an OS-level SIGKILL test.",
         "A prior staging Redis interruption is separate evidence; this script does not suspend Redis.",
       ],
-    }, null, 2) + "\n");
+    };
   } finally {
     try {
       if (relay) await relay.stop();
     } catch (error) {
+      cleanupFailed = true;
       process.stderr.write(`Outbox relay shutdown failed: ${error.stack || error}\\n`);
     }
     try {
       if (worker) await worker.close();
     } catch (error) {
+      cleanupFailed = true;
       process.stderr.write(`BullMQ worker shutdown failed: ${error.stack || error}\\n`);
     }
     try {
       await queueEvents.close();
     } catch (error) {
+      cleanupFailed = true;
       process.stderr.write(`BullMQ QueueEvents shutdown failed: ${error.stack || error}\\n`);
     }
     try {
@@ -302,6 +307,7 @@ async function run() {
         },
       });
     } catch (error) {
+      cleanupFailed = true;
       process.stderr.write(`Staging fixture cleanup failed: ${error.stack || error}\\n`);
     }
     try {
@@ -311,16 +317,27 @@ async function run() {
         jobIds.map((jobId) => attemptsKeyPrefix + jobId),
       );
     } catch (error) {
+      cleanupFailed = true;
       process.stderr.write(`Staging Redis cleanup failed: ${error.stack || error}\\n`);
     }
-    await Promise.allSettled([
+    const closeResults = await Promise.allSettled([
       queue.close(),
       queueConnection.quit(),
       workerConnection.quit(),
       eventsConnection.quit(),
       prisma.$disconnect(),
     ]);
+    for (const result of closeResults) {
+      if (result.status === "rejected") {
+        cleanupFailed = true;
+        process.stderr.write(`Staging resource shutdown failed: ${result.reason.stack || result.reason}\\n`);
+      }
+    }
+    if (cleanupFailed) {
+      throw new Error("Staging recovery probe cleanup was incomplete; refusing to report PASS");
+    }
   }
+  process.stdout.write(JSON.stringify(evidence, null, 2) + "\\n");
 }
 
 if (require.main === module) {

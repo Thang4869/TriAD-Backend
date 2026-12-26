@@ -23,7 +23,7 @@ function validateStagingEnvironment(environment = process.env) {
 
   const databaseUrl = new URL(environment.DATABASE_URL);
   const redisUrl = new URL(environment.REDIS_URL);
-  const databaseName = databaseUrl.pathname.replace(/^\\//, "");
+  const databaseName = databaseUrl.pathname.slice(1);
 
   assert.ok(databaseUrl.hostname && databaseUrl.hostname !== "localhost" &&
     databaseUrl.hostname !== "127.0.0.1",

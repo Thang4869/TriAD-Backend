@@ -188,6 +188,7 @@ class PrismaCheckoutTransaction implements CheckoutTransaction {
   async saveNewOrder(
     order: Order,
     idempotencyKey?: string,
+    idempotencyFingerprint?: string,
   ): Promise<SavedCheckoutOrder> {
     let created: PrismaOrder;
 
@@ -213,7 +214,9 @@ class PrismaCheckoutTransaction implements CheckoutTransaction {
             customerPhone: order.customerPhone,
             customerAddress: order.customerAddress,
             notes: order.notes,
-            ...(idempotencyKey ? { idempotencyKey } : {}),
+            ...(idempotencyKey
+              ? { idempotencyKey, idempotencyFingerprint }
+              : {}),
           },
         });
       } catch (error) {

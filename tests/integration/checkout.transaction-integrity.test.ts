@@ -14,6 +14,7 @@ import type {
 import {
   ConflictError,
   RetryableConflictError,
+  UnprocessableError,
 } from "@shared/errors/application-error";
 import { Money } from "@shared/value-objects/money";
 import { PricingService } from "@modules/checkout/services/pricing.service";
@@ -269,4 +270,32 @@ describe("Checkout transaction integrity (isolated PostgreSQL)", () => {
     expect(orderEvents).toBe(1);
     expect(productEvents).toBe(1);
   });
+  it("persists the fingerprint and rejects a changed replay without duplicate effects", async () => {
+    const { user, product } = await seededCart();
+    const service = createCheckoutService(new PrismaCheckoutUnitOfWork());
+    const request = checkoutInput();
+    const first = await service.checkout(user.id, request);
+
+    const storedOrder = await prisma.order.findUniqueOrThrow({
+      where: { id: first.order.id },
+    });
+    expect(storedOrder.idempotencyFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(first.order).not.toHaveProperty("idempotencyFingerprint");
+
+    const replay = await service.checkout(user.id, request);
+    expect(replay.idempotent).toBe(true);
+    expect(replay.order.id).toBe(first.order.id);
+
+    await expect(
+      service.checkout(user.id, { ...request, address: "Different address" }),
+    ).rejects.toBeInstanceOf(UnprocessableError);
+
+    const [storedProduct, orders] = await Promise.all([
+      prisma.product.findUniqueOrThrow({ where: { id: product.id } }),
+      prisma.order.count({ where: { userId: user.id } }),
+    ]);
+    expect(storedProduct.stock).toBe(4);
+    expect(orders).toBe(1);
+  });
+
 });

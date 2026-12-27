@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 
 import type { ICheckoutRepository } from "../../application/ports/checkout.repository.port";
 import type {
+  IdempotentCheckoutOrder,
   OrderWithItems,
   SavedCheckoutOrder,
   UserCartForCheckout,
@@ -31,7 +32,7 @@ export class PrismaCheckoutRepository implements ICheckoutRepository {
   async findOrderByIdempotencyKey(
     userId: string,
     idempotencyKey: string,
-  ): Promise<OrderWithItems | null> {
+  ): Promise<IdempotentCheckoutOrder | null> {
     const order = await prisma.order.findFirst({
       where: {
         userId,
@@ -46,7 +47,12 @@ export class PrismaCheckoutRepository implements ICheckoutRepository {
       },
     });
 
-    return order ? toOrderWithItems(order) : null;
+    return order
+      ? {
+          ...toOrderWithItems(order),
+          idempotencyFingerprint: order.idempotencyFingerprint,
+        }
+      : null;
   }
 
   async findUserCartForCheckout(

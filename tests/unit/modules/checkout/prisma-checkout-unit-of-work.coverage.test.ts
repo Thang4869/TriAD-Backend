@@ -364,7 +364,7 @@ describe("PrismaCheckoutUnitOfWork transaction adapter", () => {
     await expect(
       runWithTransaction(
         tx,
-        (transaction) => transaction.saveNewOrder(order, "checkout-key"),
+        (transaction) => transaction.saveNewOrder(order, "checkout-key", "a".repeat(64)),
         unitOfWork,
       ),
     ).resolves.toEqual({
@@ -381,6 +381,7 @@ describe("PrismaCheckoutUnitOfWork transaction adapter", () => {
         id: "order-1",
         orderNumber: "ORD-2026-0001",
         idempotencyKey: "checkout-key",
+        idempotencyFingerprint: "a".repeat(64),
         subtotal: 2000,
         total: 2150,
       }),

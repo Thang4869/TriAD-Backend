@@ -1,4 +1,8 @@
-import type { OrderWithItems, UserCartForCheckout } from "./checkout-models";
+import type {
+  IdempotentCheckoutOrder,
+  OrderWithItems,
+  UserCartForCheckout,
+} from "./checkout-models";
 
 export interface ICheckoutRepository {
   findOrderWithItems(orderId: string): Promise<OrderWithItems | null>;
@@ -6,7 +10,7 @@ export interface ICheckoutRepository {
   findOrderByIdempotencyKey(
     userId: string,
     idempotencyKey: string,
-  ): Promise<OrderWithItems | null>;
+  ): Promise<IdempotentCheckoutOrder | null>;
 
   findUserCartForCheckout(userId: string): Promise<UserCartForCheckout | null>;
 

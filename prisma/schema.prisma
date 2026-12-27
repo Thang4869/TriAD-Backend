@@ -106,6 +106,7 @@ model Order {
   customerAddress String
   notes           String?
   idempotencyKey  String?
+  idempotencyFingerprint String?       @db.Char(64)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   items           OrderItem[]

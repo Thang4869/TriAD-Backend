@@ -1,4 +1,5 @@
 import speakeasy from "speakeasy";
+import crypto from "crypto";
 import {
   ValidationError,
   AuthenticationError,
@@ -158,21 +159,58 @@ export class TwoFactorService {
       throw new AuthenticationError("Invalid TOTP token");
     }
 
-    const consumedUserId =
-      await this.tokenService.consumeTwoFactorPreAuthToken(preAuthToken);
-    if (consumedUserId !== userId) {
-      throw new AuthenticationError("Invalid pre-authentication token");
+    const challengeDigest = crypto.createHash("sha256").update(preAuthToken).digest("hex");
+    const lockKey = `auth:2fa:verify-lock:${challengeDigest}`;
+    const lockOwner = crypto.randomUUID();
+    // The lease outlives the five-minute pre-auth token.
+    const locked = await this.tokenStore.setIfAbsent(lockKey, lockOwner, 310);
+    if (!locked) {
+      throw new AuthenticationError("Verification already in progress");
     }
 
-    const matchedTimeStep = Math.floor(currentTime / 30) + delta;
-    const replayKey = `auth:2fa:totp:${userId}:${matchedTimeStep}`;
-    const accepted = await this.tokenStore.setIfAbsent(replayKey, "1", 90);
+    try {
+      // Recheck under the lock: another request may have completed meanwhile.
+      if ((await this.tokenService.getTwoFactorPreAuthUserId(preAuthToken)) !== userId) {
+        throw new AuthenticationError("Invalid pre-authentication token");
+      }
 
-    if (!accepted) {
-      throw new AuthenticationError("TOTP token already used");
+      const matchedTimeStep = Math.floor(currentTime / 30) + delta;
+      const replayKey = `auth:2fa:totp:${userId}:${matchedTimeStep}`;
+      const replayOwner = crypto.randomUUID();
+      const accepted = await this.tokenStore.setIfAbsent(replayKey, replayOwner, 90);
+      if (!accepted) {
+        throw new AuthenticationError("TOTP token already used");
+      }
+
+      let session: Awaited<ReturnType<TokenService["generateTokens"]>>;
+      try {
+        session = await this.tokenService.generateTokens(user);
+      } catch (error) {
+        // Only the owner may release a reservation after session issuance fails.
+        await this.tokenStore.deleteIfValue(replayKey, replayOwner);
+        throw error;
+      }
+
+      try {
+        const consumedUserId = await this.tokenService.consumeTwoFactorPreAuthToken(preAuthToken);
+        if (consumedUserId !== userId) {
+          throw new AuthenticationError("Invalid pre-authentication token");
+        }
+      } catch (error) {
+        // Consumption can be ambiguous. Revoke the undisclosed session and
+        // retain replay protection rather than risk issuing a second session.
+        await this.tokenService.revokeGeneratedSession(session.refreshToken);
+        throw error;
+      }
+
+      return session;
+    } finally {
+      try {
+        await this.tokenStore.deleteIfValue(lockKey, lockOwner);
+      } catch {
+        // The lease expires automatically; never expose a successful session as failed.
+      }
     }
-
-    return this.tokenService.generateTokens(user);
   }
 
   private getTotpDelta(

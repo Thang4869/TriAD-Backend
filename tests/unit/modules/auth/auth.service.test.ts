@@ -999,9 +999,16 @@ describe("AuthService", () => {
       const code = "f".repeat(43);
       const digest = crypto.createHash("sha256").update(code).digest("hex");
       const lockKey = "auth:oauth-totp-exchange-lock:" + digest;
-      vi.spyOn(service, "verifyTOTP").mockRejectedValue(
-        new AuthenticationError("Invalid TOTP"),
-      );
+      tokenStore.get.mockResolvedValue("pre-auth-token");
+      const tokens = {
+        accessToken: "access",
+        refreshToken: "refresh",
+        user: { id: "user-id" },
+      };
+      const verifyTOTP = vi
+        .spyOn(service, "verifyTOTP")
+        .mockRejectedValueOnce(new AuthenticationError("Invalid TOTP"))
+        .mockResolvedValueOnce(tokens as never);
 
       await expect(
         service.verifyOAuthTOTPExchangeCode(code, "000000"),
@@ -1011,6 +1018,10 @@ describe("AuthService", () => {
         lockKey,
         expect.any(String),
       );
+      await expect(
+        service.verifyOAuthTOTPExchangeCode(code, "123456"),
+      ).resolves.toBe(tokens);
+      expect(verifyTOTP).toHaveBeenCalledTimes(2);
     });
 
     it("rejects malformed exchange codes before accessing the token store", async () => {

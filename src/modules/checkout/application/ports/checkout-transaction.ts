@@ -38,6 +38,7 @@ export interface CheckoutTransaction {
   saveNewOrder(
     order: Order,
     idempotencyKey?: string,
+    idempotencyFingerprint?: string,
   ): Promise<SavedCheckoutOrder>;
 }
 

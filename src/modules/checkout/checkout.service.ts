@@ -14,6 +14,10 @@ import { PricingService } from "./services/pricing.service";
 import { StockReservationService } from "./services/stock-reservation.service";
 import { Order } from "@modules/orders/domain/order.entity";
 import { IdempotencyConflictError } from "./application/errors/idempotency-conflict.error";
+import {
+  checkoutFingerprint,
+  verifyCheckoutReplay,
+} from "./application/idempotency/checkout-fingerprint";
 import { OrderNumberGenerator } from "./application/ports/order-number-generator.port";
 import type {
   TraceAttributeSetter,
@@ -151,7 +155,10 @@ export class CheckoutService {
     return this.tracer.withSpan(
       "checkout.place_order",
       async (setAttributes) => {
-        if (input.idempotencyKey) {
+        const fingerprint = input.idempotencyKey
+          ? checkoutFingerprint(input)
+          : undefined;
+        if (input.idempotencyKey && fingerprint) {
           const existingOrder = await this.repository.findOrderByIdempotencyKey(
             userId,
             input.idempotencyKey,
@@ -164,10 +171,7 @@ export class CheckoutService {
               "checkout.idempotent": true,
             });
 
-            return {
-              order: existingOrder,
-              idempotent: true,
-            };
+            return verifyCheckoutReplay(existingOrder, fingerprint);
           }
         }
 
@@ -254,7 +258,11 @@ export class CheckoutService {
               }
               order.place();
 
-              await tx.saveNewOrder(order, input.idempotencyKey);
+              await tx.saveNewOrder(
+                order,
+                input.idempotencyKey,
+                fingerprint,
+              );
 
               await tx.deleteLockedCartItems(cart.items.map((item) => item.id));
 
@@ -266,7 +274,8 @@ export class CheckoutService {
         } catch (error) {
           if (
             error instanceof IdempotencyConflictError &&
-            input.idempotencyKey
+            input.idempotencyKey &&
+            fingerprint
           ) {
             const existingOrder =
               await this.repository.findOrderByIdempotencyKey(
@@ -281,10 +290,7 @@ export class CheckoutService {
                 "checkout.idempotent": true,
               });
 
-              return {
-                order: existingOrder,
-                idempotent: true,
-              };
+              return verifyCheckoutReplay(existingOrder, fingerprint);
             }
           }
 

@@ -35,6 +35,7 @@ const order = {
   customerAddress: "Test address",
   notes: null,
   idempotencyKey: "idem-1",
+  idempotencyFingerprint: "a".repeat(64),
   createdAt: date,
   updatedAt: date,
   version: 1,
@@ -114,6 +115,7 @@ describe("PrismaCheckoutRepository", () => {
       ),
     ).resolves.toMatchObject({
       id: "order-1",
+      idempotencyFingerprint: "a".repeat(64),
       items: [{ productId: "product-1" }],
     });
     expect(mocks.order.findFirst).toHaveBeenCalledWith({

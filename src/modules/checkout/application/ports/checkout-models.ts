@@ -121,6 +121,10 @@ export interface OrderWithItems {
   items: CheckoutOrderItem[];
 }
 
+export interface IdempotentCheckoutOrder extends OrderWithItems {
+  idempotencyFingerprint?: string | null;
+}
+
 export interface SavedCheckoutOrder {
   id: string;
   orderNumber: string;

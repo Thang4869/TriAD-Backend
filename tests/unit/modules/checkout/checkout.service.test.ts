@@ -18,6 +18,8 @@ import {
   RetryableConflictError,
 } from "@shared/errors/application-error";
 import { IdempotencyConflictError } from "@modules/checkout/application/errors/idempotency-conflict.error";
+import { checkoutFingerprint } from "@modules/checkout/application/idempotency/checkout-fingerprint";
+import { UnprocessableError } from "@shared/errors/application-error";
 import type { MetricsPort } from "@shared/application/observability/metrics.port";
 import { noopMetrics, noopTracer } from "../../../helpers/observability";
 
@@ -334,7 +336,13 @@ describe("CheckoutService", () => {
     expect(transaction.deleteLockedCartItems).toHaveBeenCalledWith([
       "cart-item-1",
     ]);
-    repository.findOrderByIdempotencyKey = vi.fn().mockResolvedValue(mockOrder);
+    repository.findOrderByIdempotencyKey = vi.fn().mockResolvedValue({
+      ...mockOrder,
+      idempotencyFingerprint: checkoutFingerprint({
+        ...baseInput,
+        expectedTotal: 30220,
+      }),
+    });
     await expect(
       service.checkout("user-1", { ...baseInput, expectedTotal: 30220 }),
     ).resolves.toMatchObject({ idempotent: true });
@@ -382,6 +390,7 @@ describe("CheckoutService", () => {
           amount: 40,
         }),
       }),
+      expect.any(String),
       expect.any(String),
     );
   });
@@ -432,7 +441,10 @@ describe("CheckoutService", () => {
     it("returns the existing order for the same idempotency key without executing checkout again", async () => {
       repository.findOrderByIdempotencyKey = vi
         .fn()
-        .mockResolvedValue(mockOrder);
+        .mockResolvedValue({
+          ...mockOrder,
+          idempotencyFingerprint: checkoutFingerprint(baseInput),
+        });
 
       const result = await service.checkout("user-1", baseInput);
 
@@ -461,7 +473,10 @@ describe("CheckoutService", () => {
       repository.findOrderByIdempotencyKey = vi
         .fn()
         .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(mockOrder);
+        .mockResolvedValueOnce({
+          ...mockOrder,
+          idempotencyFingerprint: checkoutFingerprint(baseInput),
+        });
 
       repository.findUserCartForCheckout = vi.fn().mockResolvedValue(baseUser);
 
@@ -490,6 +505,41 @@ describe("CheckoutService", () => {
 
       expect(unitOfWork.run).toHaveBeenCalledTimes(1);
 
+      expect(repository.findOrderWithItems).not.toHaveBeenCalled();
+    });
+
+    it("rejects a different or legacy payload before checkout", async () => {
+      for (const idempotencyFingerprint of [
+        checkoutFingerprint({ ...baseInput, address: "Different address" }),
+        null,
+      ]) {
+        repository.findOrderByIdempotencyKey = vi.fn().mockResolvedValue({
+          ...mockOrder,
+          idempotencyFingerprint,
+        });
+        await expect(service.checkout("user-1", baseInput)).rejects.toBeInstanceOf(
+          UnprocessableError,
+        );
+      }
+      expect(unitOfWork.run).not.toHaveBeenCalled();
+    });
+
+    it("rejects a different payload after a unique-key race", async () => {
+      repository.findOrderByIdempotencyKey = vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          ...mockOrder,
+          idempotencyFingerprint: checkoutFingerprint({
+            ...baseInput,
+            phone: "0999999999",
+          }),
+        });
+      repository.findUserCartForCheckout = vi.fn().mockResolvedValue(baseUser);
+      unitOfWork.run = vi.fn().mockRejectedValue(new IdempotencyConflictError());
+      await expect(service.checkout("user-1", baseInput)).rejects.toBeInstanceOf(
+        UnprocessableError,
+      );
       expect(repository.findOrderWithItems).not.toHaveBeenCalled();
     });
 
@@ -580,6 +630,7 @@ describe("CheckoutService", () => {
           }),
         }),
         expect.any(String),
+        expect.any(String),
       );
     });
 
@@ -605,6 +656,7 @@ describe("CheckoutService", () => {
             amount: expect.any(Number),
           }),
         }),
+        expect.any(String),
         expect.any(String),
       );
     });
@@ -834,6 +886,7 @@ describe("CheckoutService", () => {
           ],
         }),
         "idem-1",
+        expect.any(String),
       );
     });
 
@@ -867,6 +920,7 @@ describe("CheckoutService", () => {
           }),
         }),
         "idem-1",
+        expect.any(String),
       );
     });
   });
@@ -931,6 +985,7 @@ describe("CheckoutService", () => {
         _discountCode: undefined,
       }),
       expect.any(String),
+      expect.any(String),
     );
   });
 
@@ -957,6 +1012,7 @@ describe("CheckoutService", () => {
       expect.objectContaining({
         customerPhone: "0987654321",
       }),
+      expect.any(String),
       expect.any(String),
     );
   });
@@ -985,6 +1041,7 @@ describe("CheckoutService", () => {
         customerPhone: "",
       }),
       expect.any(String),
+      expect.any(String),
     );
   });
 
@@ -1004,6 +1061,7 @@ describe("CheckoutService", () => {
       expect.objectContaining({
         notes: "Please deliver after 5pm",
       }),
+      expect.any(String),
       expect.any(String),
     );
   });
@@ -1036,6 +1094,7 @@ describe("CheckoutService", () => {
           amount: 200,
         }),
       }),
+      expect.any(String),
       expect.any(String),
     );
   });

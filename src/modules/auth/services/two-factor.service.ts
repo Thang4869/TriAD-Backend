@@ -159,7 +159,10 @@ export class TwoFactorService {
       throw new AuthenticationError("Invalid TOTP token");
     }
 
-    const challengeDigest = crypto.createHash("sha256").update(preAuthToken).digest("hex");
+    const challengeDigest = crypto
+      .createHash("sha256")
+      .update(preAuthToken)
+      .digest("hex");
     const lockKey = `auth:2fa:verify-lock:${challengeDigest}`;
     const lockOwner = crypto.randomUUID();
     // The lease outlives the five-minute pre-auth token.
@@ -170,14 +173,21 @@ export class TwoFactorService {
 
     try {
       // Recheck under the lock: another request may have completed meanwhile.
-      if ((await this.tokenService.getTwoFactorPreAuthUserId(preAuthToken)) !== userId) {
+      if (
+        (await this.tokenService.getTwoFactorPreAuthUserId(preAuthToken)) !==
+        userId
+      ) {
         throw new AuthenticationError("Invalid pre-authentication token");
       }
 
       const matchedTimeStep = Math.floor(currentTime / 30) + delta;
       const replayKey = `auth:2fa:totp:${userId}:${matchedTimeStep}`;
       const replayOwner = crypto.randomUUID();
-      const accepted = await this.tokenStore.setIfAbsent(replayKey, replayOwner, 90);
+      const accepted = await this.tokenStore.setIfAbsent(
+        replayKey,
+        replayOwner,
+        90,
+      );
       if (!accepted) {
         throw new AuthenticationError("TOTP token already used");
       }
@@ -192,7 +202,8 @@ export class TwoFactorService {
       }
 
       try {
-        const consumedUserId = await this.tokenService.consumeTwoFactorPreAuthToken(preAuthToken);
+        const consumedUserId =
+          await this.tokenService.consumeTwoFactorPreAuthToken(preAuthToken);
         if (consumedUserId !== userId) {
           throw new AuthenticationError("Invalid pre-authentication token");
         }

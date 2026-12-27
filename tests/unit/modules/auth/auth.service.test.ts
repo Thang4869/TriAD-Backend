@@ -949,7 +949,9 @@ describe("AuthService", () => {
         .mockResolvedValueOnce(null);
       const verifyTOTP = vi
         .spyOn(service, "verifyTOTP")
-        .mockResolvedValue({ accessToken: "a", refreshToken: "r", user: {} } as never);
+        .mockResolvedValue(
+          { accessToken: "a", refreshToken: "r", user: {} } as never,
+        );
 
       await service.verifyOAuthTOTPExchangeCode(code, "123456");
       await expect(

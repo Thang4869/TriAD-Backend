@@ -909,10 +909,11 @@ describe("AuthService", () => {
       expect(key).not.toContain(code);
     });
 
-    it("verifies a valid exchange code and consumes its mapping", async () => {
+    it("serializes verification and consumes a valid exchange code once", async () => {
       const code = "c".repeat(43);
-      const key = "auth:oauth-totp-exchange:" +
-        crypto.createHash("sha256").update(code).digest("hex");
+      const digest = crypto.createHash("sha256").update(code).digest("hex");
+      const key = "auth:oauth-totp-exchange:" + digest;
+      const lockKey = "auth:oauth-totp-exchange-lock:" + digest;
       tokenStore.get.mockResolvedValueOnce("pre-auth-token");
       const tokens = {
         accessToken: "access",
@@ -925,11 +926,102 @@ describe("AuthService", () => {
         service.verifyOAuthTOTPExchangeCode(code, "123456"),
       ).resolves.toBe(tokens);
 
+      expect(tokenStore.setIfAbsent).toHaveBeenCalledWith(
+        lockKey,
+        expect.any(String),
+        310,
+      );
       expect(tokenStore.get).toHaveBeenCalledWith(key);
       expect(tokenStore.deleteIfValue).toHaveBeenCalledWith(
         key,
         "pre-auth-token",
       );
+      expect(tokenStore.deleteIfValue).toHaveBeenCalledWith(
+        lockKey,
+        expect.any(String),
+      );
+    });
+
+    it("rejects sequential replay after the exchange mapping is consumed", async () => {
+      const code = "r".repeat(43);
+      tokenStore.get
+        .mockResolvedValueOnce("pre-auth-token")
+        .mockResolvedValueOnce(null);
+      const verifyTOTP = vi
+        .spyOn(service, "verifyTOTP")
+        .mockResolvedValue(
+          { accessToken: "a", refreshToken: "r", user: {} } as never,
+        );
+
+      await service.verifyOAuthTOTPExchangeCode(code, "123456");
+      await expect(
+        service.verifyOAuthTOTPExchangeCode(code, "123456"),
+      ).rejects.toThrow("OAuth verification challenge is invalid or expired");
+
+      expect(verifyTOTP).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects concurrent verification while the first request owns the lock", async () => {
+      const code = "k".repeat(43);
+      const lockKeys = new Set<string>();
+      tokenStore.setIfAbsent.mockImplementation(async (key: string) => {
+        if (lockKeys.has(key)) return false;
+        lockKeys.add(key);
+        return true;
+      });
+      tokenStore.get.mockResolvedValue("pre-auth-token");
+
+      let resolveVerification!: (value: unknown) => void;
+      const tokens = {
+        accessToken: "access",
+        refreshToken: "refresh",
+        user: { id: "user-id" },
+      };
+      const verifyTOTP = vi.spyOn(service, "verifyTOTP").mockReturnValue(
+        new Promise((resolve) => {
+          resolveVerification = resolve;
+        }) as never,
+      );
+
+      const firstRequest = service.verifyOAuthTOTPExchangeCode(code, "123456");
+      await vi.waitFor(() => expect(verifyTOTP).toHaveBeenCalledTimes(1));
+
+      await expect(
+        service.verifyOAuthTOTPExchangeCode(code, "123456"),
+      ).rejects.toThrow("OAuth verification challenge is already being used");
+      expect(verifyTOTP).toHaveBeenCalledTimes(1);
+
+      resolveVerification(tokens);
+      await expect(firstRequest).resolves.toBe(tokens);
+    });
+
+    it("releases the verification lock when TOTP validation fails so the user can retry", async () => {
+      const code = "f".repeat(43);
+      const digest = crypto.createHash("sha256").update(code).digest("hex");
+      const lockKey = "auth:oauth-totp-exchange-lock:" + digest;
+      tokenStore.get.mockResolvedValue("pre-auth-token");
+      const tokens = {
+        accessToken: "access",
+        refreshToken: "refresh",
+        user: { id: "user-id" },
+      };
+      const verifyTOTP = vi
+        .spyOn(service, "verifyTOTP")
+        .mockRejectedValueOnce(new AuthenticationError("Invalid TOTP"))
+        .mockResolvedValueOnce(tokens as never);
+
+      await expect(
+        service.verifyOAuthTOTPExchangeCode(code, "000000"),
+      ).rejects.toThrow("Invalid TOTP");
+
+      expect(tokenStore.deleteIfValue).toHaveBeenCalledWith(
+        lockKey,
+        expect.any(String),
+      );
+      await expect(
+        service.verifyOAuthTOTPExchangeCode(code, "123456"),
+      ).resolves.toBe(tokens);
+      expect(verifyTOTP).toHaveBeenCalledTimes(2);
     });
 
     it("rejects malformed exchange codes before accessing the token store", async () => {

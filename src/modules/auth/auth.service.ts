@@ -477,17 +477,60 @@ export class AuthService {
 
   async verifyOAuthTOTPExchangeCode(code: string, token: string) {
     if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
-      throw new AuthenticationError("OAuth verification challenge is invalid or expired");
+      throw new AuthenticationError(
+        "OAuth verification challenge is invalid or expired",
+      );
     }
+
     const digest = crypto.createHash("sha256").update(code).digest("hex");
     const key = `auth:oauth-totp-exchange:${digest}`;
-    const preAuthToken = await this.tokenStore.get(key);
-    if (!preAuthToken) {
-      throw new AuthenticationError("OAuth verification challenge is invalid or expired");
+    const lockKey = `auth:oauth-totp-exchange-lock:${digest}`;
+    const lockOwner = crypto.randomBytes(16).toString("hex");
+    // The lock outlives the five-minute exchange code, so a slow verification
+    // cannot let a second request acquire the same challenge while it is valid.
+    const lockAcquired = await this.tokenStore.setIfAbsent(
+      lockKey,
+      lockOwner,
+      310,
+    );
+
+    if (!lockAcquired) {
+      throw new AuthenticationError(
+        "OAuth verification challenge is already being used. Please try again.",
+      );
     }
-    const result = await this.verifyTOTP(preAuthToken, token);
-    await this.tokenStore.deleteIfValue(key, preAuthToken);
-    return result;
+
+    try {
+      const preAuthToken = await this.tokenStore.get(key);
+      if (!preAuthToken) {
+        throw new AuthenticationError(
+          "OAuth verification challenge is invalid or expired",
+        );
+      }
+
+      const result = await this.verifyTOTP(preAuthToken, token);
+      const consumed = await this.tokenStore.deleteIfValue(key, preAuthToken);
+      if (!consumed) {
+        throw new AuthenticationError(
+          "OAuth verification challenge is invalid or expired",
+        );
+      }
+
+      return result;
+    } finally {
+      try {
+        await this.tokenStore.deleteIfValue(lockKey, lockOwner);
+      } catch (lockCleanupError) {
+        logger.warn("OAuth TOTP verification lock will expire automatically", {
+          action: "AUTH_OAUTH_TOTP_VERIFY_LOCK_CLEANUP_FAILED",
+          challengeDigest: digest,
+          error:
+            lockCleanupError instanceof Error
+              ? lockCleanupError.message
+              : "UNKNOWN_ERROR",
+        });
+      }
+    }
   }
 
   private async createTwoFactorChallenge(

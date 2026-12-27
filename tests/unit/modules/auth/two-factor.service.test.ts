@@ -36,7 +36,10 @@ function setup(userResult: unknown = user, accepted = true) {
       .mockResolvedValue({ accessToken: "a", refreshToken: "r", user }),
   } as unknown as TokenService;
   const tokenStore = {
-    setIfAbsent: vi.fn().mockResolvedValue(accepted).mockResolvedValueOnce(true),
+    setIfAbsent: vi.fn(async (key: string) =>
+      key.includes("auth:2fa:verify-lock:") ? true : accepted,
+    ),
+    deleteIfValue: vi.fn().mockResolvedValue(true),
     incrementWithExpiry: vi.fn().mockResolvedValue(1),
   } as unknown as TokenStorePort;
   return {

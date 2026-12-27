@@ -329,6 +329,12 @@ export class TokenService implements AccessTokenVerifierPort {
     };
   }
 
+  /** Revoke a newly issued session that was not returned to the caller. */
+  async revokeGeneratedSession(refreshToken: string): Promise<void> {
+    const { familyId } = this.verifyRefreshToken(refreshToken);
+    await this.authRepository.revokeAllTokensInFamily(familyId);
+  }
+
   async refreshToken(refreshToken: string): Promise<{
     accessToken: string;
     refreshToken: string;

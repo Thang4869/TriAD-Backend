@@ -36,7 +36,7 @@ function setup(userResult: unknown = user, accepted = true) {
       .mockResolvedValue({ accessToken: "a", refreshToken: "r", user }),
   } as unknown as TokenService;
   const tokenStore = {
-    setIfAbsent: vi.fn().mockResolvedValue(accepted),
+    setIfAbsent: vi.fn().mockResolvedValue(accepted).mockResolvedValueOnce(true),
     incrementWithExpiry: vi.fn().mockResolvedValue(1),
   } as unknown as TokenStorePort;
   return {
@@ -275,15 +275,21 @@ describe("TwoFactorService successful and fallback paths", () => {
   });
   it("does not consume the challenge when replay protection rejects the code", async () => {
     const { service, tokenService } = setup(user, false);
-    await expect(service.verifyTOTP("challenge-2", validCode())).rejects.toThrow("already used");
+    await expect(
+      service.verifyTOTP("challenge-2", validCode()),
+    ).rejects.toThrow("already used");
     expect(tokenService.consumeTwoFactorPreAuthToken).not.toHaveBeenCalled();
     expect(tokenService.generateTokens).not.toHaveBeenCalled();
   });
 
   it("preserves the challenge when session issuance fails", async () => {
     const { service, tokenService, tokenStore } = setup();
-    vi.mocked(tokenService.generateTokens).mockRejectedValue(new Error("database unavailable"));
-    await expect(service.verifyTOTP("challenge-2", validCode())).rejects.toThrow("database unavailable");
+    vi.mocked(tokenService.generateTokens).mockRejectedValue(
+      new Error("database unavailable"),
+    );
+    await expect(
+      service.verifyTOTP("challenge-2", validCode()),
+    ).rejects.toThrow("database unavailable");
     expect(tokenService.consumeTwoFactorPreAuthToken).not.toHaveBeenCalled();
     expect(tokenStore.deleteIfValue).toHaveBeenCalledWith(
       expect.stringMatching(/^auth:2fa:totp:user-1:/),
@@ -293,15 +299,21 @@ describe("TwoFactorService successful and fallback paths", () => {
 
   it("does not consume the challenge when Redis cannot reserve replay protection", async () => {
     const { service, tokenService, tokenStore } = setup();
-    vi.mocked(tokenStore.setIfAbsent).mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("Redis unavailable"));
-    await expect(service.verifyTOTP("challenge-2", validCode())).rejects.toThrow("Redis unavailable");
+    vi.mocked(tokenStore.setIfAbsent)
+      .mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(new Error("Redis unavailable"));
+    await expect(
+      service.verifyTOTP("challenge-2", validCode()),
+    ).rejects.toThrow("Redis unavailable");
     expect(tokenService.consumeTwoFactorPreAuthToken).not.toHaveBeenCalled();
     expect(tokenService.generateTokens).not.toHaveBeenCalled();
   });
 
   it("revokes an undisclosed session when challenge consumption fails", async () => {
     const { service, tokenService } = setup();
-    vi.mocked(tokenService.consumeTwoFactorPreAuthToken).mockRejectedValue(new Error("Redis unavailable"));
+    vi.mocked(tokenService.consumeTwoFactorPreAuthToken).mockRejectedValue(
+      new Error("Redis unavailable"),
+    );
     await expect(service.verifyTOTP("challenge-2", validCode())).rejects.toThrow("Redis unavailable");
     expect(tokenService.revokeGeneratedSession).toHaveBeenCalledWith("r");
   });
@@ -309,7 +321,9 @@ describe("TwoFactorService successful and fallback paths", () => {
   it("rejects a concurrent request for the same challenge", async () => {
     const { service, tokenService, tokenStore } = setup();
     vi.mocked(tokenStore.setIfAbsent).mockResolvedValueOnce(false);
-    await expect(service.verifyTOTP("challenge-2", validCode())).rejects.toThrow("already in progress");
+    await expect(
+      service.verifyTOTP("challenge-2", validCode()),
+    ).rejects.toThrow("already in progress");
     expect(tokenService.generateTokens).not.toHaveBeenCalled();
   });
 

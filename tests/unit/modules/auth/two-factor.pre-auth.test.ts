@@ -84,6 +84,8 @@ describe("TOTP pre-authentication", () => {
 
     tokenStore.setIfAbsent
       .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
       .mockResolvedValueOnce(false);
 
     const service = new TwoFactorService(repository, tokenService, tokenStore);

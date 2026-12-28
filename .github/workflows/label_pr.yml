@@ -1,7 +1,7 @@
 name: Auto Label PR
 
-# This workflow runs from the default branch after the read-only PR Metadata
-# workflow completes. Never check out or execute code from the pull request.
+# Privileged label synchronization runs only from trusted default-branch code.
+# Never check out or execute code from the pull request.
 on:
   workflow_run:
     workflows: ["PR Metadata"]
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: label-pr-${{ github.event.workflow_run.id }}
+  group: label-pr-${{ github.event.workflow_run.id || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -33,7 +33,9 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            let pullRequests = context.payload.workflow_run?.pull_requests || [];
+            const run = context.payload.workflow_run;
+            let pullRequests = run?.pull_requests || [];
+
             if (context.eventName === "workflow_dispatch") {
               pullRequests = await github.paginate(github.rest.pulls.list, {
                 owner: context.repo.owner,
@@ -41,18 +43,81 @@ jobs:
                 state: "open",
                 per_page: 100,
               });
+            } else if (pullRequests.length === 0 && run) {
+              const headBranch = run.head_branch;
+              const headSha = run.head_sha;
+              const headRepository = run.head_repository?.full_name;
+
+              if (!headSha) {
+                core.warning("workflow_run has no head SHA; cannot safely resolve its pull request.");
+              } else {
+                const allPullRequests = await github.paginate(github.rest.pulls.list, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  state: "all",
+                  per_page: 100,
+                });
+
+                const belongsToHeadRepository = (pull) =>
+                  !headRepository || pull.head?.repo?.full_name === headRepository;
+
+                const exactMatches = allPullRequests.filter(
+                  (pull) => pull.head?.sha === headSha && belongsToHeadRepository(pull),
+                );
+
+                if (exactMatches.length > 0) {
+                  pullRequests = exactMatches;
+                  core.info(`Resolved ${pullRequests.length} PR(s) by exact head SHA.`);
+                } else if (headBranch && headRepository) {
+                  const runCreatedAt = Date.parse(run.created_at || "");
+                  const candidates = allPullRequests.filter((pull) => {
+                    if (pull.head?.ref !== headBranch) return false;
+                    if (
+                      pull.head?.repo?.full_name &&
+                      pull.head.repo.full_name !== headRepository
+                    ) return false;
+                    const pullCreatedAt = Date.parse(pull.created_at || "");
+                    return !Number.isFinite(runCreatedAt) ||
+                      !Number.isFinite(pullCreatedAt) ||
+                      pullCreatedAt <= runCreatedAt;
+                  });
+
+                  if (candidates.length > 0) {
+                    const latestCreatedAt = Math.max(
+                      ...candidates.map((pull) => Date.parse(pull.created_at || "") || 0),
+                    );
+                    pullRequests = candidates.filter(
+                      (pull) => (Date.parse(pull.created_at || "") || 0) === latestCreatedAt,
+                    );
+                    core.info(
+                      `Resolved ${pullRequests.length} PR(s) by head repository and branch fallback.`,
+                    );
+                  }
+                }
+
+                if (pullRequests.length === 0) {
+                  core.warning(
+                    "No PR matched workflow_run head SHA/repository/branch; no labels were changed.",
+                  );
+                }
+              }
             }
-            if (pullRequests.length === 0) {
+
+            const uniquePullRequests = [
+              ...new Map(
+                pullRequests
+                  .filter((pull) => Number.isSafeInteger(pull.number) && pull.number > 0)
+                  .map((pull) => [pull.number, pull]),
+              ).values(),
+            ];
+
+            if (uniquePullRequests.length === 0) {
               core.info("No associated pull requests were found; nothing to label.");
               return;
             }
 
             const { syncPullRequestLabels } = require('./scripts/pr-labels.cjs');
-            for (const pull of pullRequests) {
-              if (!Number.isSafeInteger(pull.number) || pull.number <= 0) {
-                core.warning("Skipping workflow_run entry with an invalid PR number.");
-                continue;
-              }
+            for (const pull of uniquePullRequests) {
               const result = await syncPullRequestLabels(github, {
                 owner: context.repo.owner,
                 repo: context.repo.repo,

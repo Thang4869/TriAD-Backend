@@ -1,0 +1,21 @@
+name: PR Metadata
+
+# This workflow intentionally performs no checkout and executes no PR code.
+# Its token is read-only; privileged label synchronization runs separately
+# from the trusted default branch via workflow_run.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    name: Record PR lifecycle event
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Confirm metadata event
+        run: echo "PR lifecycle event received; trusted workflow_run will synchronize labels."

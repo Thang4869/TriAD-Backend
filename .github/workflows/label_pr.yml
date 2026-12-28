@@ -1,22 +1,27 @@
 name: Auto Label PR
 
-# Runs trusted base-branch code, not code from an untrusted PR or fork.
+# This workflow runs from the default branch after the read-only PR Metadata
+# workflow completes. Never check out or execute code from the pull request.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
+  workflow_run:
+    workflows: ["PR Metadata"]
+    types: [completed]
+  workflow_dispatch:
 
 concurrency:
-  group: label-pr-${{ github.event.pull_request.number }}
+  group: label-pr-${{ github.event.workflow_run.id }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
 
 jobs:
   label:
     name: Label PR by commit types
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write
-      issues: write
     steps:
       - name: Checkout trusted default-branch label logic
         uses: actions/checkout@v7
@@ -28,11 +33,30 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            // PR commits are read as API data only; never check out or execute PR code.
+            let pullRequests = context.payload.workflow_run?.pull_requests || [];
+            if (context.eventName === "workflow_dispatch") {
+              pullRequests = await github.paginate(github.rest.pulls.list, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: "open",
+                per_page: 100,
+              });
+            }
+            if (pullRequests.length === 0) {
+              core.info("No associated pull requests were found; nothing to label.");
+              return;
+            }
+
             const { syncPullRequestLabels } = require('./scripts/pr-labels.cjs');
-            const result = await syncPullRequestLabels(github, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
-            });
-            core.info(JSON.stringify(result));
+            for (const pull of pullRequests) {
+              if (!Number.isSafeInteger(pull.number) || pull.number <= 0) {
+                core.warning("Skipping workflow_run entry with an invalid PR number.");
+                continue;
+              }
+              const result = await syncPullRequestLabels(github, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pull.number,
+              });
+              core.info(JSON.stringify({ pull_number: pull.number, ...result }));
+            }

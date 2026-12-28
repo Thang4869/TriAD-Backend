@@ -6,6 +6,7 @@ on:
   workflow_run:
     workflows: ["PR Metadata"]
     types: [completed]
+  workflow_dispatch:
 
 concurrency:
   group: label-pr-${{ github.event.workflow_run.id }}
@@ -19,7 +20,7 @@ permissions:
 jobs:
   label:
     name: Label PR by commit types
-    if: github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout trusted default-branch label logic
@@ -32,9 +33,17 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            const pullRequests = context.payload.workflow_run.pull_requests || [];
+            let pullRequests = context.payload.workflow_run?.pull_requests || [];
+            if (context.eventName === "workflow_dispatch") {
+              pullRequests = await github.paginate(github.rest.pulls.list, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: "open",
+                per_page: 100,
+              });
+            }
             if (pullRequests.length === 0) {
-              core.info("No associated pull requests were supplied by workflow_run; nothing to label.");
+              core.info("No associated pull requests were found; nothing to label.");
               return;
             }
 

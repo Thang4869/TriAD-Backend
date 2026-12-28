@@ -94,7 +94,22 @@ async function syncPullRequestLabels(github, { owner, repo, pull_number }) {
     repo,
     pull_number,
   });
-  if (pull.state !== "open") return { skipped: true, reason: "PR is not open" };
+  if (pull.state !== "open") {
+    const labels = await github.paginate(github.rest.issues.listLabelsOnIssue, {
+      owner, repo, issue_number: pull_number, per_page: 100,
+    });
+    const review = labels.find((label) => label.name.toLowerCase() === REVIEW_LABEL);
+    if (review) {
+      try {
+        await github.rest.issues.removeLabel({
+          owner, repo, issue_number: pull_number, name: review.name,
+        });
+      } catch (error) {
+        if (error.status !== 404) throw error;
+      }
+    }
+    return { skipped: false, removedReview: Boolean(review) };
+  }
 
   // github.paginate covers PRs with more than 100 commits.
   const commits = await github.paginate(github.rest.pulls.listCommits, {

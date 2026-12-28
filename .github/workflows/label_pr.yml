@@ -3,7 +3,7 @@ name: Auto Label PR
 # Runs trusted base-branch code, not code from an untrusted PR or fork.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, closed]
 
 concurrency:
   group: label-pr-${{ github.event.pull_request.number }}

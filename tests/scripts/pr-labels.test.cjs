@@ -161,10 +161,10 @@ test("end-to-end reconciliation creates only missing type labels and removes sta
   ]);
 });
 
-test("closed PRs are not modified", async () => {
-  const { github, history } = fakeGithub({
+test("closed PR removes only needs-review and preserves other labels", async () => {
+  const { github, history, labels } = fakeGithub({
     messages: ["fix: issue"],
-    current: [],
+    current: ["fix", "needs-review", "priority: P0"],
     open: false,
   });
   const result = await syncPullRequestLabels(github, {
@@ -172,6 +172,22 @@ test("closed PRs are not modified", async () => {
     repo: "repo",
     pull_number: 7,
   });
-  assert.equal(result.skipped, true);
+  assert.deepEqual(result, { skipped: false, removedReview: true });
+  assert.deepEqual(history, [["removed", "needs-review"]]);
+  assert.deepEqual([...labels], ["fix", "priority: P0"]);
+});
+
+test("closed PR without needs-review is unchanged", async () => {
+  const { github, history } = fakeGithub({
+    messages: ["fix: issue"],
+    current: ["fix", "priority: P0"],
+    open: false,
+  });
+  const result = await syncPullRequestLabels(github, {
+    owner: "owner",
+    repo: "repo",
+    pull_number: 7,
+  });
+  assert.deepEqual(result, { skipped: false, removedReview: false });
   assert.deepEqual(history, []);
 });
